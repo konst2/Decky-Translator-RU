@@ -7,7 +7,8 @@
 # overrides only what it does differently.
 #
 # No client is imported here: the base calls self._client.chat(),
-# check_ready() and begin_screen(), so a client of any service fits.
+# check_ready(), is_configured() and begin_screen(), so a client of any
+# service fits.
 
 import asyncio
 import logging
@@ -96,6 +97,79 @@ class ChatAnswer(NamedTuple):
     @property
     def usable(self) -> bool:
         return self.finish_reason not in _UNUSABLE_FINISH_REASONS
+
+
+def _answer_from_response(response, service: str, invalid_message: str) -> ChatAnswer:
+    """
+    Read a successful chat-completion response into a ChatAnswer.
+
+    The response format is the same for every chat client; service names the
+    client in the log, invalid_message is the error shown for a broken reply.
+    """
+    try:
+        body = response.json()
+    except ValueError as e:
+        logger.error(f"{service} returned invalid JSON")
+        raise NetworkError(invalid_message) from e
+
+    usage = body.get("usage") if isinstance(body, dict) else None
+    if isinstance(usage, dict):
+        logger.info(f"{service} tokens: {usage.get('total_tokens', '?')}")
+
+    try:
+        choice = body["choices"][0]
+        content = choice["message"]["content"]
+    except (KeyError, IndexError, TypeError):
+        logger.error(f"Unexpected {service} response structure: {str(body)[:500]}")
+        raise NetworkError(invalid_message)
+
+    finish_reason = choice.get("finish_reason")
+    if not isinstance(finish_reason, str):
+        finish_reason = ""
+    # The answer is built before the content check: a refused or cut-off
+    # one is handled by the caller even when its text is empty, it is not
+    # a broken reply.
+    answer = ChatAnswer(content if isinstance(content, str) else "", finish_reason)
+    if not answer.usable:
+        return answer
+
+    if not isinstance(content, str) or not content.strip():
+        logger.error(f"{service} response has no translation text")
+        raise NetworkError(invalid_message)
+    return answer
+
+
+# A service's error text is shown in the overlay as is; a long one would
+# overflow it, so it is cut to this length.
+_MAX_ERROR_MESSAGE_LENGTH = 200
+
+
+def _shorten(message: str) -> str:
+    message = message.strip()
+    if len(message) > _MAX_ERROR_MESSAGE_LENGTH:
+        message = message[:_MAX_ERROR_MESSAGE_LENGTH].rstrip() + "…"
+    return message
+
+
+def _error_message(response) -> str:
+    """Return the message of an OpenAI-style error response, or ""."""
+    try:
+        payload = response.json()
+    except ValueError:
+        return ""
+    if not isinstance(payload, dict):
+        return ""
+
+    # GigaChat puts the text at the top level, OpenAI-compatible services
+    # inside "error".
+    message = payload.get("message")
+    if not isinstance(message, str):
+        error = payload.get("error")
+        if isinstance(error, dict):
+            message = error.get("message")
+    if not isinstance(message, str):
+        return ""
+    return _shorten(message)
 
 
 def _normalize_language(code: str) -> str:
@@ -214,6 +288,16 @@ class ChatTranslateProvider(TranslationProvider):
     def get_supported_languages(self) -> List[str]:
         """Return list of supported language codes."""
         return self.SUPPORTED_LANGUAGES.copy()
+
+    def is_available(self, source_lang: str, target_lang: str) -> bool:
+        """Check that the method is set up and supports the language pair."""
+        if not self._client.is_configured():
+            return False
+        source = _normalize_language(source_lang)
+        target = _normalize_language(target_lang)
+        if source != 'auto' and source not in self.SUPPORTED_LANGUAGES:
+            return False
+        return target in self.SUPPORTED_LANGUAGES and target != 'auto'
 
     async def translate(self, text: str, source_lang: str, target_lang: str) -> str:
         """Translate a single text using the method's chat client."""

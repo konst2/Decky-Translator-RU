@@ -17,7 +17,7 @@ from typing import Callable, List, Optional, Tuple
 import requests
 
 from .base import NetworkError, ApiKeyError, RateLimitError, TranslationSupersededError
-from .chat_translate import ChatAnswer
+from .chat_translate import ChatAnswer, _answer_from_response, _error_message
 
 logger = logging.getLogger(__name__)
 
@@ -68,10 +68,6 @@ _MODELS_TTL = 600
 # 30 s is below the 60 s reachability TTL, so the next probe sees the fix.
 _MODELS_RETRY_AFTER_FAILURE = 30
 
-# GigaChat error text is shown in the overlay as is; a long one would
-# overflow it, so it is cut to this length.
-_MAX_ERROR_MESSAGE_LENGTH = 200
-
 INVALID_RESPONSE_MESSAGE = "GigaChat вернул некорректный ответ"
 
 # Picks a model from the API's list for one translation method; None means
@@ -92,37 +88,11 @@ class TokenQuotaError(RateLimitError):
         self.model = model
 
 
-def _shorten(message: str) -> str:
-    message = message.strip()
-    if len(message) > _MAX_ERROR_MESSAGE_LENGTH:
-        message = message[:_MAX_ERROR_MESSAGE_LENGTH].rstrip() + "…"
-    return message
-
-
 def _check_bundle_fresh() -> None:
     """Fail with an actionable message once the shipped CA chain has expired."""
     if datetime.now(timezone.utc) >= _CA_BUNDLE_NOT_AFTER:
         logger.error(f"GigaChat CA bundle expired on {_CA_BUNDLE_NOT_AFTER.isoformat()}")
         raise NetworkError("Сертификат GigaChat устарел. Обновите плагин")
-
-
-def _error_message(response) -> str:
-    """Return the message of a GigaChat/OpenAI-style error response, or ""."""
-    try:
-        payload = response.json()
-    except ValueError:
-        return ""
-    if not isinstance(payload, dict):
-        return ""
-
-    message = payload.get("message")
-    if not isinstance(message, str):
-        error = payload.get("error")
-        if isinstance(error, dict):
-            message = error.get("message")
-    if not isinstance(message, str):
-        return ""
-    return _shorten(message)
 
 
 class GigaChatClient:
@@ -174,6 +144,10 @@ class GigaChatClient:
                 self._models_refresh_at = 0.0
                 self._model = ""
                 self._rejected_models.clear()
+
+    def is_configured(self) -> bool:
+        """The user has entered everything a request needs: the key."""
+        return bool(self._api_key)
 
     def check_ready(self) -> None:
         """Raise before any request if the key or the CA bundle is missing."""
@@ -285,37 +259,7 @@ class GigaChatClient:
         if response.status_code != 200:
             self._handle_chat_error(response, model)
 
-        try:
-            body = response.json()
-        except ValueError as e:
-            logger.error("GigaChat returned invalid JSON")
-            raise NetworkError(INVALID_RESPONSE_MESSAGE) from e
-
-        usage = body.get("usage") if isinstance(body, dict) else None
-        if isinstance(usage, dict):
-            logger.info(f"GigaChat tokens: {usage.get('total_tokens', '?')}")
-
-        try:
-            choice = body["choices"][0]
-            content = choice["message"]["content"]
-        except (KeyError, IndexError, TypeError):
-            logger.error(f"Unexpected GigaChat response structure: {str(body)[:500]}")
-            raise NetworkError(INVALID_RESPONSE_MESSAGE)
-
-        finish_reason = choice.get("finish_reason")
-        if not isinstance(finish_reason, str):
-            finish_reason = ""
-        # The answer is built before the content check: a refused or cut-off
-        # one is handled by the caller even when its text is empty, it is not
-        # a broken reply.
-        answer = ChatAnswer(content if isinstance(content, str) else "", finish_reason)
-        if not answer.usable:
-            return answer
-
-        if not isinstance(content, str) or not content.strip():
-            logger.error("GigaChat response has no translation text")
-            raise NetworkError(INVALID_RESPONSE_MESSAGE)
-        return answer
+        return _answer_from_response(response, "GigaChat", INVALID_RESPONSE_MESSAGE)
 
     @staticmethod
     def _payload(messages: List[dict], model: str) -> dict:

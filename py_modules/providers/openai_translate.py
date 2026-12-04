@@ -7,7 +7,7 @@ import logging
 from typing import Optional
 
 from .base import ProviderType
-from .chat_translate import ChatTranslateProvider, _normalize_language
+from .chat_translate import ChatTranslateProvider
 from .openai_client import OpenAICompatibleClient
 
 logger = logging.getLogger(__name__)
@@ -29,18 +29,3 @@ class OpenAICompatibleTranslateProvider(ChatTranslateProvider):
     @property
     def provider_type(self) -> ProviderType:
         return ProviderType.OPENAI_COMPATIBLE
-
-    def is_available(self, source_lang: str, target_lang: str) -> bool:
-        """
-        Check if translation is available for the language pair.
-
-        The key is optional: Ollama and LM Studio have none. Without an
-        address and a model there is nowhere to send the request.
-        """
-        if not self._client.base_url or not self._client.model:
-            return False
-        source = _normalize_language(source_lang)
-        target = _normalize_language(target_lang)
-        if source != 'auto' and source not in self.SUPPORTED_LANGUAGES:
-            return False
-        return target in self.SUPPORTED_LANGUAGES and target != 'auto'

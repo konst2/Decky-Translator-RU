@@ -87,7 +87,7 @@ METHOD_FIELDS: Dict[str, List[Field]] = {
     "mymemory": [Field("mymemory_email", "Email для MyMemory")],
     "openai": [
         Field("openai_base_url", "Адрес сервера, например https://api.deepseek.com/v1"),
-        Field("openai_model", "Название модели, например deepseek-chat"),
+        Field("openai_model", "Название модели, например deepseek-flash"),
         Field("openai_api_key", "API-ключ (для Ollama и LM Studio не нужен)"),
     ],
 }
@@ -352,9 +352,7 @@ class KeyEntryServer:
                 if method is None or self.path not in ("/", "/index.html"):
                     self._reply(404, _render_message("Страница не найдена."))
                     return
-                self._reply(200, _render_form(
-                    method, logo, deferred=method in DEFER_SAVE_METHODS
-                ))
+                self._reply(200, _render_form(method, logo))
 
             def do_POST(self):
                 # Номер запуска — до чтения тела: тело может прийти после
@@ -370,9 +368,7 @@ class KeyEntryServer:
 
                 values, error = _parse_form(body, METHOD_FIELDS[method])
                 if error:
-                    self._reply(400, _render_form(
-                        method, logo, error=error, deferred=method in DEFER_SAVE_METHODS
-                    ))
+                    self._reply(400, _render_form(method, logo, error=error))
                     return
 
                 try:
@@ -390,18 +386,12 @@ class KeyEntryServer:
                     logger.error(f"Key entry save failed: {e}")
                     self._reply(
                         500,
-                        _render_form(
-                            method, logo,
-                            error="Не удалось сохранить. Попробуйте ещё раз.",
-                            deferred=method in DEFER_SAVE_METHODS,
-                        ),
+                        _render_form(method, logo, error="Не удалось сохранить. Попробуйте ещё раз."),
                     )
                     return
 
                 saved_labels = [f.label for f in METHOD_FIELDS[method] if f.setting_key in values]
-                self._reply(200, _render_saved(
-                    method, logo, saved_labels, deferred=method in DEFER_SAVE_METHODS
-                ))
+                self._reply(200, _render_saved(method, logo, saved_labels))
 
             def _read_body(self) -> Optional[bytes]:
                 try:
@@ -538,9 +528,8 @@ def _render_head(method: str, logo: Optional[str]) -> str:
     )
 
 
-def _render_form(method: str, logo: Optional[str], error: Optional[str] = None,
-                 deferred: bool = False) -> str:
-    if deferred:
+def _render_form(method: str, logo: Optional[str], error: Optional[str] = None) -> str:
+    if method in DEFER_SAVE_METHODS:
         intro = (
             "Вставьте значения и нажмите «Передать на Деку». Пустое поле не "
             "меняет то, что уже сохранено на Деке."
@@ -575,10 +564,9 @@ def _render_form(method: str, logo: Optional[str], error: Optional[str] = None,
     return _render_page(_page_title(method), "".join(parts))
 
 
-def _render_saved(method: str, logo: Optional[str], saved_labels: List[str],
-                  deferred: bool = False) -> str:
+def _render_saved(method: str, logo: Optional[str], saved_labels: List[str]) -> str:
     saved = ", ".join(html.escape(label) for label in saved_labels)
-    if deferred:
+    if method in DEFER_SAVE_METHODS:
         note = (
             f"<p class='ok'>Передано на Деку: {saved}.</p>"
             # Окно на Деке узнаёт о значениях опросом, через секунду-две.

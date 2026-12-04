@@ -16,7 +16,7 @@ from typing import List, Optional
 import requests
 
 from .base import ApiKeyError, NetworkError, RateLimitError, TranslationSupersededError
-from .chat_translate import ChatAnswer
+from .chat_translate import ChatAnswer, _answer_from_response, _error_message
 
 logger = logging.getLogger(__name__)
 
@@ -58,6 +58,10 @@ class OpenAICompatibleClient:
         self._base_url = (base_url or "").strip()
         self._model = (model or "").strip()
         self._api_key = (api_key or "").strip()
+
+    def is_configured(self) -> bool:
+        """The user has entered everything a request needs; the key is optional."""
+        return bool(self._base_url and self._model)
 
     def check_ready(self) -> None:
         """Raise before a request if the method is not configured."""
@@ -105,36 +109,7 @@ class OpenAICompatibleClient:
         if response.status_code != 200:
             self._handle_error(response)
 
-        try:
-            body = response.json()
-        except ValueError as e:
-            logger.error("OpenAI-compatible server returned invalid JSON")
-            raise NetworkError(INVALID_RESPONSE_MESSAGE) from e
-
-        usage = body.get("usage") if isinstance(body, dict) else None
-        if isinstance(usage, dict):
-            logger.info(f"OpenAI-compatible tokens: {usage.get('total_tokens', '?')}")
-
-        try:
-            choice = body["choices"][0]
-            content = choice["message"]["content"]
-        except (KeyError, IndexError, TypeError):
-            logger.error(f"Unexpected OpenAI-compatible response: {str(body)[:500]}")
-            raise NetworkError(INVALID_RESPONSE_MESSAGE)
-
-        finish_reason = choice.get("finish_reason")
-        if not isinstance(finish_reason, str):
-            finish_reason = ""
-        # Built before the content check: a refused or cut-off answer is
-        # handled by the caller even when its text is empty.
-        answer = ChatAnswer(content if isinstance(content, str) else "", finish_reason)
-        if not answer.usable:
-            return answer
-
-        if not isinstance(content, str) or not content.strip():
-            logger.error("OpenAI-compatible response has no translation text")
-            raise NetworkError(INVALID_RESPONSE_MESSAGE)
-        return answer
+        return _answer_from_response(response, "OpenAI-compatible server", INVALID_RESPONSE_MESSAGE)
 
     def _raise_if_stale(self, screen: Optional[int]) -> None:
         if screen is None:
@@ -200,13 +175,29 @@ class OpenAICompatibleClient:
             raise RateLimitError(
                 "Закончился лимит запросов сервиса. Проверьте баланс в личном кабинете"
             )
+        # A wrong model name comes back as 404 from some services (OpenAI,
+        # Ollama) and as 400 from others (DeepSeek, OpenRouter); only the
+        # service's own text tells which field is wrong.
         if status == 404:
-            raise NetworkError(
+            raise NetworkError(_with_reason(
                 "Сервер не нашёл модель или адрес. Проверьте название модели "
-                "и что адрес оканчивается на /v1"
-            )
+                "и что адрес оканчивается на /v1",
+                _error_message(response),
+            ))
+        if status in (400, 422):
+            raise NetworkError(_with_reason(
+                "Сервер отклонил запрос. Проверьте название модели",
+                _error_message(response),
+            ))
         if status == 429:
             raise RateLimitError("Превышен лимит запросов сервиса. Попробуйте позже")
         if status >= 500:
             raise NetworkError(f"Сервис временно недоступен (код {status})")
         raise NetworkError(f"Ошибка сервиса (код {status})")
+
+
+def _with_reason(message: str, reason: str) -> str:
+    """Append the service's own explanation, when it gave one."""
+    if not reason:
+        return message
+    return f"{message}. Ответ сервера: {reason}"

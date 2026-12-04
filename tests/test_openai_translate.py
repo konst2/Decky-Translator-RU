@@ -208,6 +208,25 @@ class ErrorTest(unittest.TestCase):
         self.assert_error(FakeResponse(404, {}), NetworkError, "модель")
         self.assert_error(FakeResponse(404, {}), NetworkError, "/v1")
 
+    def test_404_shows_service_reason(self):
+        self.assert_error(
+            FakeResponse(404, {"error": {"message": "model 'qwen9' not found"}}),
+            NetworkError,
+            "model 'qwen9' not found",
+        )
+
+    def test_400_shows_service_reason(self):
+        # DeepSeek и OpenRouter отвечают на неверную модель кодом 400, а не 404:
+        # без текста сервиса человек не узнает, какое поле исправить.
+        self.assert_error(
+            FakeResponse(400, {"error": {"message": "Model Not Exist"}}),
+            NetworkError,
+            "Model Not Exist",
+        )
+
+    def test_400_without_body_points_to_model(self):
+        self.assert_error(FakeResponse(400, {}), NetworkError, "название модели")
+
     def test_429_is_rate_limit(self):
         self.assert_error(FakeResponse(429, {}), RateLimitError, "лимит")
 
