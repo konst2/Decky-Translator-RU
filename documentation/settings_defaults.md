@@ -16,7 +16,7 @@
 
 Новая настройка: добавить ключ в JSON, строку сюда и правило в `tests/test_settings_defaults.py`. Тест проверяет, что ключи JSON совпадают с тем, что `main.py` отдаёт фронтенду, что значения допустимые, что у каждого ключа есть строка здесь и что значение в колонке «Значение» совпадает с JSON (записано так же, как в JSON).
 
-Ключей API (`google_api_key`, `gemini_api_key`, `yandex_api_key`, `yandex_folder_id`, `gigachat_api_key`) и `mymemory_email` здесь нет намеренно. Это данные пользователя, а не умолчания: пустая строка у них значит «не введено».
+Ключей API и параметров методов (`google_api_key`, `gemini_api_key`, `yandex_api_key`, `yandex_folder_id`, `gigachat_api_key`, `openai_base_url`, `openai_model`, `openai_api_key`) и `mymemory_email` здесь нет намеренно. Это данные пользователя, а не умолчания: пустая строка у них значит «не введено».
 
 ## Общие
 

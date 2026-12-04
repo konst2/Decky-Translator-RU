@@ -28,6 +28,8 @@ from .yandex_translate import YandexTranslateProvider
 from .gigachat_client import GigaChatClient
 from .gigachat_translate import GigaChatTranslateProvider
 from .gigachat_plus_translate import GigaChatPlusTranslateProvider
+from .openai_client import OpenAICompatibleClient
+from .openai_translate import OpenAICompatibleTranslateProvider
 from .glossary_store import GlossaryEntry, GlossaryStore, RejectedTerm
 from .ocrspace import OCRSpaceProvider
 from .free_translate import FreeTranslateProvider
@@ -74,6 +76,7 @@ __all__ = [
     'YandexTranslateProvider',
     'GigaChatTranslateProvider',
     'GigaChatPlusTranslateProvider',
+    'OpenAICompatibleTranslateProvider',
     'OCRSpaceProvider',
     'FreeTranslateProvider',
     'MyMemoryTranslateProvider',
@@ -116,6 +119,9 @@ class ProviderManager:
         # One client for both GigaChat methods: one access token and one model
         # cache, so switching between them costs no extra OAuth.
         self._gigachat_client = GigaChatClient()
+        # One client for the OpenAI-compatible method: the address, the key
+        # and the model come from the settings through set_openai_settings.
+        self._openai_client = OpenAICompatibleClient()
         # The running game, for context-aware AI methods (see set_current_game).
         self._current_game = ""
         self._current_game_id = ""
@@ -124,7 +130,7 @@ class ProviderManager:
         self._gemini_model = DEFAULTS["gemini_model"]
         self._gemini_target_language = DEFAULTS["target_language"]
         self._ocr_provider_preference = DEFAULTS["ocr_provider"]  # "rapidocr", "ocrspace", "googlecloud", "gemini_vision", or "chromescreenai"
-        self._translation_provider_preference = DEFAULTS["translation_provider"]  # "mymemory", "freegoogle", "googlecloud", "yandex", "gigachat", "gigachat_plus", "ct2" or "opusmt"
+        self._translation_provider_preference = DEFAULTS["translation_provider"]  # "mymemory", "freegoogle", "googlecloud", "yandex", "gigachat", "gigachat_plus", "openai_compatible", "ct2" or "opusmt"
         self._rapidocr_confidence = DEFAULTS["rapidocr_confidence"]  # RapidOCR confidence threshold (0.0-1.0)
         self._rapidocr_box_thresh = DEFAULTS["rapidocr_box_thresh"]  # RapidOCR box detection threshold (0.0-1.0)
         self._rapidocr_unclip_ratio = DEFAULTS["rapidocr_unclip_ratio"]  # RapidOCR box expansion ratio (1.0-3.0)
@@ -263,6 +269,16 @@ class ProviderManager:
         self._gigachat_api_key = api_key
         # Both GigaChat methods use this client, so one call updates both.
         self._gigachat_client.set_api_key(api_key)
+
+    def set_openai_settings(self, base_url: str, model: str, api_key: str) -> None:
+        """
+        Set the address, model and key of the OpenAI-compatible method.
+
+        A separate setter for the same reason as the GigaChat key: configure()
+        is called from many places with every argument spelled out, and a call
+        that forgot one of the three would silently reset it to "".
+        """
+        self._openai_client.set_settings(base_url, model, api_key)
 
     def set_current_game(self, game: str, game_id: str = "") -> None:
         """
@@ -605,6 +621,8 @@ class ProviderManager:
                 provider_type = ProviderType.GIGACHAT
             elif self._translation_provider_preference == "gigachat_plus":
                 provider_type = ProviderType.GIGACHAT_PLUS
+            elif self._translation_provider_preference == "openai_compatible":
+                provider_type = ProviderType.OPENAI_COMPATIBLE
             elif self._translation_provider_preference == "mymemory":
                 provider_type = ProviderType.MYMEMORY
             elif self._translation_provider_preference == "ct2":
@@ -637,6 +655,10 @@ class ProviderManager:
                 )
                 provider.set_game(self._current_game, self._current_game_id)
                 self._translation_providers[provider_type] = provider
+            elif provider_type == ProviderType.OPENAI_COMPATIBLE:
+                self._translation_providers[provider_type] = OpenAICompatibleTranslateProvider(
+                    client=self._openai_client,
+                )
             elif provider_type == ProviderType.MYMEMORY:
                 self._translation_providers[provider_type] = MyMemoryTranslateProvider(
                     email=self._mymemory_email

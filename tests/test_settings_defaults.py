@@ -132,6 +132,7 @@ NOT_DEFAULTS = {
     "google_api_key", "google_vision_api_key", "google_translate_api_key",
     "gemini_api_key", "yandex_api_key", "yandex_folder_id",
     "gigachat_api_key", "mymemory_email",
+    "openai_base_url", "openai_model", "openai_api_key",
     "use_free_providers",
 }
 

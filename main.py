@@ -146,6 +146,7 @@ SENSITIVE_SETTING_KEYS = {
     "gemini_api_key",
     "yandex_api_key",
     "gigachat_api_key",
+    "openai_api_key",
     # Not a secret, but personal data: masked in logs the same way.
     "mymemory_email",
 }
@@ -1247,7 +1248,7 @@ class Plugin:
     _provider_manager: ProviderManager = None
     _use_free_providers: bool = True  # Default to free providers (no API key needed)
     _ocr_provider: str = DEFAULTS["ocr_provider"]  # "rapidocr" (RapidOCR), "ocrspace" (OCR.space), or "googlecloud" (Google Cloud)
-    _translation_provider: str = DEFAULTS["translation_provider"]  # "mymemory", "freegoogle", "googlecloud", "yandex", "gigachat", "gigachat_plus", "ct2" or "opusmt"
+    _translation_provider: str = DEFAULTS["translation_provider"]  # "mymemory", "freegoogle", "googlecloud", "yandex", "gigachat", "gigachat_plus", "openai_compatible", "ct2" or "opusmt"
 
     # Translation cache
     _translation_cache: TranslationCache = None
@@ -1264,6 +1265,9 @@ class Plugin:
     _yandex_api_key: str = ""
     _yandex_folder_id: str = ""
     _gigachat_api_key: str = ""
+    _openai_base_url: str = ""
+    _openai_model: str = ""
+    _openai_api_key: str = ""
     _mymemory_email: str = ""  # Optional; raises MyMemory's daily quota 10x
 
     # Web page for typing keys on a phone or PC instead of the gamepad
@@ -1380,6 +1384,13 @@ class Plugin:
     async def get_setting(self, key, default=None):
         return self._settings.get_setting(key, default)
 
+    def _update_openai_provider(self) -> None:
+        """Push the address, model and key together: the client needs all three."""
+        if self._provider_manager:
+            self._provider_manager.set_openai_settings(
+                self._openai_base_url, self._openai_model, self._openai_api_key
+            )
+
     async def set_setting(self, key, value):
         logger.debug(f"Setting {key} to: {_mask_for_log(key, value)}")
         if key in _CLEANED_SETTING_KEYS and isinstance(value, str):
@@ -1490,6 +1501,15 @@ class Plugin:
                 self._gigachat_api_key = value
                 if self._provider_manager:
                     self._provider_manager.set_gigachat_api_key(value)
+            elif key == "openai_base_url":
+                self._openai_base_url = value
+                self._update_openai_provider()
+            elif key == "openai_model":
+                self._openai_model = value
+                self._update_openai_provider()
+            elif key == "openai_api_key":
+                self._openai_api_key = value
+                self._update_openai_provider()
             elif key == "hold_time_translate":
                 self._hold_time_translate = value
             elif key == "hold_time_dismiss":
@@ -1707,6 +1727,9 @@ class Plugin:
                 "yandex_api_key": self._yandex_api_key,
                 "yandex_folder_id": self._yandex_folder_id,
                 "gigachat_api_key": self._gigachat_api_key,
+                "openai_base_url": self._openai_base_url,
+                "openai_model": self._openai_model,
+                "openai_api_key": self._openai_api_key,
                 "mymemory_email": self._mymemory_email,
                 "hold_time_translate": self._settings.get_setting("hold_time_translate", DEFAULTS["hold_time_translate"]),
                 "hold_time_dismiss": self._settings.get_setting("hold_time_dismiss", DEFAULTS["hold_time_dismiss"]),
@@ -3219,6 +3242,10 @@ class Plugin:
             if yandex_folder_id:
                 self._yandex_folder_id = yandex_folder_id
             self._gigachat_api_key = load_api_key("gigachat_api_key")
+            self._openai_api_key = load_api_key("openai_api_key")
+            # Address and model are not secrets: no cleaning beyond trimming.
+            self._openai_base_url = (self._settings.get_setting("openai_base_url") or "").strip()
+            self._openai_model = (self._settings.get_setting("openai_model") or "").strip()
             self._mymemory_email = load_api_key("mymemory_email")
 
             saved_ocr_provider = self._settings.get_setting("ocr_provider")
@@ -3307,6 +3334,7 @@ class Plugin:
             )
             self._provider_manager.set_mymemory_email(self._mymemory_email)
             self._provider_manager.set_gigachat_api_key(self._gigachat_api_key)
+            self._update_openai_provider()
 
             # Load and apply RapidOCR-specific settings
             if self._settings.get_setting("custom_recognition_settings", DEFAULTS["custom_recognition_settings"]):

@@ -84,6 +84,7 @@ class ProviderType(Enum):
     MYMEMORY = "mymemory"       # MyMemory (free, no key; optional email raises the quota)
     GIGACHAT = "gigachat"       # GigaChat (Sber LLM; requires an Authorization Key)
     GIGACHAT_PLUS = "gigachat_plus"  # GigaChat with game name and a running glossary
+    OPENAI_COMPATIBLE = "openai_compatible"  # Any OpenAI-compatible chat API (DeepSeek, OpenRouter, Ollama)
 
 
 @dataclass

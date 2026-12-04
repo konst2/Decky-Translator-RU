@@ -19,6 +19,9 @@ PROVIDER_TIERS = {
     "yandex": 3,
     # LLM translation: same quality tier as the other paid cloud services.
     "gigachat": 3,
+    # Any OpenAI-compatible LLM service: same tier as the other LLM methods.
+    # Without a glossary it reads the cache like GigaChat does.
+    "openai_compatible": 3,
     # GigaChat with game name and glossary: the most consistent method.
     # Tier 4 (CONTEXT_TIER) is the tier of context-aware AI methods: they do
     # not read the cache at all (reads_cache), only write to it, overwriting

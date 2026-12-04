@@ -14,11 +14,11 @@ import providers
 from providers.base import OCRProvider, TranslationProvider
 from providers.chat_translate import ChatTranslateProvider
 
-# Сейчас провайдеров 13 (5 OCR + 8 перевода, Opus-MT — наследник CT2,
-# GigaChat+ — наследник GigaChat).
+# Сейчас провайдеров 14 (5 OCR + 9 перевода, Opus-MT — наследник CT2,
+# GigaChat+ — наследник GigaChat, OpenAI-совместимый — наследник общей базы).
 # Нижняя граница страхует сам поиск: если он сломается и ничего не найдёт,
 # тест контракта прошёл бы «успешно» на пустом списке.
-MIN_EXPECTED_PROVIDERS = 13
+MIN_EXPECTED_PROVIDERS = 14
 
 
 def find_provider_classes() -> List[type]:

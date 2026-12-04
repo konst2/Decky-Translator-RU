@@ -84,8 +84,9 @@ _NUMBERED_LINE_RE = re.compile(r"^\s*(\d+)\s*[.)]\s*(.*)$")
 # "blacklist": GigaChat refused the topic and answered with a canned phrase
 # (HTTP 200, so only this field tells it apart from a real translation; game
 # text with violence or politics hits it). "length": the answer was cut off,
-# a truncated last line could still pass the numbering check.
-_UNUSABLE_FINISH_REASONS = {"blacklist", "length"}
+# a truncated last line could still pass the numbering check. "content_filter":
+# OpenAI-compatible services report a moderated answer this way.
+_UNUSABLE_FINISH_REASONS = {"blacklist", "length", "content_filter"}
 
 
 class ChatAnswer(NamedTuple):
