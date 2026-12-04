@@ -2215,7 +2215,7 @@ class GigaChatClientOneRequestAtATimeTest(unittest.TestCase):
         # The cleanup timer is started while a screen is being translated;
         # even if its thread inherited that screen's number, a newer screen
         # must not drop the cleanup.
-        from providers.gigachat_translate import _current_screen
+        from providers.chat_translate import _current_screen
 
         timers = ManualTimers()
         p = gp.GigaChatPlusTranslateProvider(api_key=API_KEY)

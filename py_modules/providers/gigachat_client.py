@@ -12,11 +12,12 @@ import threading
 import time
 import uuid
 from datetime import datetime, timezone
-from typing import Callable, List, NamedTuple, Optional, Tuple
+from typing import Callable, List, Optional, Tuple
 
 import requests
 
 from .base import NetworkError, ApiKeyError, RateLimitError, TranslationSupersededError
+from .chat_translate import ChatAnswer
 
 logger = logging.getLogger(__name__)
 
@@ -73,14 +74,6 @@ _MAX_ERROR_MESSAGE_LENGTH = 200
 
 INVALID_RESPONSE_MESSAGE = "GigaChat вернул некорректный ответ"
 
-# finish_reason values whose text must not be shown as a translation.
-# "blacklist": GigaChat refused the topic and answered with a canned phrase
-# (HTTP 200, so only this field tells it apart from a real translation; game
-# text with violence or politics hits it). "length": the answer was cut off,
-# a truncated last line could still pass the numbering check.
-_UNUSABLE_FINISH_REASONS = {"blacklist", "length"}
-
-
 # Picks a model from the API's list for one translation method; None means
 # "no preference, use the client's default (the first model)".
 ModelChooser = Callable[[List[str]], Optional[str]]
@@ -97,15 +90,6 @@ class TokenQuotaError(RateLimitError):
     def __init__(self, message: str, model: str):
         super().__init__(message)
         self.model = model
-
-
-class ChatAnswer(NamedTuple):
-    content: str
-    finish_reason: str
-
-    @property
-    def usable(self) -> bool:
-        return self.finish_reason not in _UNUSABLE_FINISH_REASONS
 
 
 def _shorten(message: str) -> str:
@@ -321,15 +305,17 @@ class GigaChatClient:
         finish_reason = choice.get("finish_reason")
         if not isinstance(finish_reason, str):
             finish_reason = ""
-        # Checked before the content: a refused or cut-off answer is handled
-        # by the caller even when its text is empty, it is not a broken reply.
-        if finish_reason in _UNUSABLE_FINISH_REASONS:
-            return ChatAnswer(content if isinstance(content, str) else "", finish_reason)
+        # The answer is built before the content check: a refused or cut-off
+        # one is handled by the caller even when its text is empty, it is not
+        # a broken reply.
+        answer = ChatAnswer(content if isinstance(content, str) else "", finish_reason)
+        if not answer.usable:
+            return answer
 
         if not isinstance(content, str) or not content.strip():
             logger.error("GigaChat response has no translation text")
             raise NetworkError(INVALID_RESPONSE_MESSAGE)
-        return ChatAnswer(content, finish_reason)
+        return answer
 
     @staticmethod
     def _payload(messages: List[dict], model: str) -> dict:

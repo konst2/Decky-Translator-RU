@@ -12,6 +12,7 @@ from typing import List, Set
 
 import providers
 from providers.base import OCRProvider, TranslationProvider
+from providers.chat_translate import ChatTranslateProvider
 
 # Сейчас провайдеров 13 (5 OCR + 8 перевода, Opus-MT — наследник CT2,
 # GigaChat+ — наследник GigaChat).
@@ -25,9 +26,11 @@ def find_provider_classes() -> List[type]:
     Все классы провайдеров из модулей пакета providers.
 
     Ищем по модулям, а не по списку имён: так новый провайдер попадает
-    в проверку сам, без правки теста.
+    в проверку сам, без правки теста. Общая база chat-переводов исключена:
+    её наследуют GigaChat, GigaChat+ и будущие методы, но сама она не
+    провайдер и обязана остаться абстрактной.
     """
-    base_classes = (OCRProvider, TranslationProvider)
+    base_classes = (OCRProvider, TranslationProvider, ChatTranslateProvider)
     found: Set[type] = set()
     for _, module in inspect.getmembers(providers, inspect.ismodule):
         for _, cls in inspect.getmembers(module, inspect.isclass):

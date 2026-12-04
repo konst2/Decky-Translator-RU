@@ -25,6 +25,14 @@ from dataclasses import replace
 from typing import List, NamedTuple, Optional, Tuple
 
 from .base import ProviderType, RateLimitError
+from .chat_translate import (
+    _flatten,
+    _language_name,
+    _normalize_language,
+    _NUMBERED_LINE_RE,
+    _current_screen,
+    _parse_numbered,
+)
 from .gigachat_client import GigaChatClient, TokenQuotaError
 from .glossary_store import (
     REJECTED_BY_CLEANUP,
@@ -34,15 +42,7 @@ from .glossary_store import (
     GlossaryStore,
     RejectedTerm,
 )
-from .gigachat_translate import (
-    GigaChatTranslateProvider,
-    _flatten,
-    _language_name,
-    _normalize_language,
-    _NUMBERED_LINE_RE,
-    _current_screen,
-    _parse_numbered,
-)
+from .gigachat_translate import GigaChatTranslateProvider
 
 logger = logging.getLogger(__name__)
 
