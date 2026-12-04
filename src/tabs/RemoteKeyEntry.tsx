@@ -11,17 +11,23 @@ import { call } from "@decky/api";
 import { QRCodeSVG } from "qrcode.react";
 import { HiExclamationTriangle } from "react-icons/hi2";
 
-// Backend settings that the key entry page (key_entry_server.py) saves for
-// each method: the main field and, for Yandex, folder_id. Must match
-// METHOD_FIELDS there. Kept here so the dialog knows which of its two fields
-// a value received from the page belongs to.
-export type KeyEntryMethod = 'googlecloud' | 'gemini_vision' | 'yandex' | 'gigachat' | 'mymemory';
-const KEY_ENTRY_SETTINGS: Record<KeyEntryMethod, { key: string; folderId?: string }> = {
+// Backend settings that the key entry page (key_entry_server.py) shows for
+// each method: dialog field name → backend setting key. Must match
+// METHOD_FIELDS there. Kept here so the dialog knows which of its fields a
+// value received from the page belongs to.
+export type KeyEntryMethod = 'googlecloud' | 'gemini_vision' | 'yandex' | 'gigachat' | 'mymemory' | 'openai';
+const KEY_ENTRY_SETTINGS: Record<KeyEntryMethod, Record<string, string>> = {
     googlecloud: { key: 'google_api_key' },
     gemini_vision: { key: 'gemini_api_key' },
     yandex: { key: 'yandex_api_key', folderId: 'yandex_folder_id' },
     gigachat: { key: 'gigachat_api_key' },
     mymemory: { key: 'mymemory_email' },
+    // The page hands these over; the dialog saves them on "Сохранить".
+    openai: {
+        baseUrl: 'openai_base_url',
+        model: 'openai_model',
+        key: 'openai_api_key',
+    },
 };
 
 // How often the dialog asks the backend whether something came from the page.
@@ -29,24 +35,22 @@ const KEY_ENTRY_SETTINGS: Record<KeyEntryMethod, { key: string; folderId?: strin
 // 1.5 s feels instant and costs nothing.
 const KEY_ENTRY_POLL_MS = 1500;
 
-export type ReceivedValues = { key?: string; folderId?: string };
+// Dialog field name → value received from the page.
+export type ReceivedValues = Record<string, string>;
 
 // Picks this method's values out of what the backend returns
 // ({setting_key: value}) and names them by dialog field.
 const pickReceived = (method: KeyEntryMethod, saved: Record<string, string>): ReceivedValues => {
-    const settingNames = KEY_ENTRY_SETTINGS[method];
     const received: ReceivedValues = {};
-    if (settingNames.key in saved) received.key = saved[settingNames.key];
-    if (settingNames.folderId && settingNames.folderId in saved) {
-        received.folderId = saved[settingNames.folderId];
+    for (const [field, settingKey] of Object.entries(KEY_ENTRY_SETTINGS[method])) {
+        if (settingKey in saved) received[field] = saved[settingKey];
     }
     return received;
 };
 
-const hasReceived = (values: ReceivedValues) =>
-    values.key !== undefined || values.folderId !== undefined;
+const hasReceived = (values: ReceivedValues) => Object.keys(values).length > 0;
 
-// Values saved from the page that nobody has taken yet. Called by the poll
+// Values handed over by the page that nobody has taken yet. Called by the poll
 // below and once more by the dialog's Save button: between two polls the
 // field still holds the old text, and saving it would overwrite the key
 // that has just come from the phone.

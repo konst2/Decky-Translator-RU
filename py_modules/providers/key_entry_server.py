@@ -17,7 +17,9 @@
   сохранённые: иначе любой в сети мог бы прочитать ключи;
 - сам ключ сохраняет вызывающая сторона (`save_field`, в `main.py` это
   обычный `set_setting`). Поэтому чистка ключа от пробелов и маскировка
-  в логах работают так же, как при вводе на Деке.
+  в логах работают так же, как при вводе на Деке. Исключение —
+  `DEFER_SAVE_METHODS`: у такого метода страница только передаёт значения
+  окну на Деке, а сохраняет их кнопка «Сохранить» в этом окне.
 
 Защиты от чужих в сети нет: ни пароля, ни HTTPS. Это сознательное решение,
 чтобы адрес оставался коротким, его легко было набрать с компьютера.
@@ -83,7 +85,19 @@ METHOD_FIELDS: Dict[str, List[Field]] = {
     ],
     "gigachat": [Field("gigachat_api_key", "Authorization Key GigaChat")],
     "mymemory": [Field("mymemory_email", "Email для MyMemory")],
+    "openai": [
+        Field("openai_base_url", "Адрес сервера, например https://api.deepseek.com/v1"),
+        Field("openai_model", "Название модели, например deepseek-chat"),
+        Field("openai_api_key", "API-ключ (для Ollama и LM Studio не нужен)"),
+    ],
 }
+
+# Методы, у которых значения с телефона не сохраняются сразу: страница
+# передаёт их окну на Деке, а в настройки они попадают только после
+# «Сохранить». Так адрес сервера, подменённый в той же сети, пока окно
+# открыто, не начнёт действовать сам по себе: человек увидит его в поле и
+# подтвердит. Для ключей остальных методов сохраняется сразу, как раньше.
+DEFER_SAVE_METHODS = {"openai"}
 
 # Логотипы методов — те же картинки, что в списках методов на Деке. Сборка
 # фронтенда кладёт их в dist/assets/ с хешем в имени
@@ -95,6 +109,7 @@ METHOD_LOGOS: Dict[str, str] = {
     "yandex": "yandex-translate-logo",
     "gigachat": "gigachat-logo",
     "mymemory": "mymemory-logo",
+    "openai": "openai-logo",
 }
 
 # dist/assets плагина: этот файл лежит в <плагин>/py_modules/providers/.
@@ -106,6 +121,7 @@ METHOD_TITLES: Dict[str, str] = {
     "yandex": "Яндекс Облако",
     "gigachat": "GigaChat",
     "mymemory": "MyMemory",
+    "openai": "OpenAI-совместимый",
 }
 
 # Сохраняет одно поле и возвращает значение в том виде, в каком оно
@@ -305,17 +321,21 @@ class KeyEntryServer:
         with self._lock:
             return self._method, self._session, self._logo
 
-    def _save(self, values: Dict[str, str], session: int) -> None:
+    def _save(self, values: Dict[str, str], session: int, method: str) -> None:
         """
-        Сохраняет поля по одному и запоминает их для фронтенда. Если с
-        начала запроса страницу остановили, не сохраняет ничего.
+        Запоминает поля для фронтенда и, если метод этого требует,
+        сохраняет их сразу. Если с начала запроса страницу остановили, не
+        сохраняет ничего.
         """
         with self._save_lock:
             with self._lock:
                 if self._session != session:
                     raise SessionClosedError()
             for setting_key, value in values.items():
-                stored = self._save_field(setting_key, value)
+                if method in DEFER_SAVE_METHODS:
+                    stored = value
+                else:
+                    stored = self._save_field(setting_key, value)
                 with self._lock:
                     self._saved[setting_key] = stored
 
@@ -332,7 +352,9 @@ class KeyEntryServer:
                 if method is None or self.path not in ("/", "/index.html"):
                     self._reply(404, _render_message("Страница не найдена."))
                     return
-                self._reply(200, _render_form(method, logo))
+                self._reply(200, _render_form(
+                    method, logo, deferred=method in DEFER_SAVE_METHODS
+                ))
 
             def do_POST(self):
                 # Номер запуска — до чтения тела: тело может прийти после
@@ -348,11 +370,13 @@ class KeyEntryServer:
 
                 values, error = _parse_form(body, METHOD_FIELDS[method])
                 if error:
-                    self._reply(400, _render_form(method, logo, error=error))
+                    self._reply(400, _render_form(
+                        method, logo, error=error, deferred=method in DEFER_SAVE_METHODS
+                    ))
                     return
 
                 try:
-                    server._save(values, session)
+                    server._save(values, session, method)
                 except SessionClosedError:
                     self._reply(
                         410,
@@ -366,12 +390,18 @@ class KeyEntryServer:
                     logger.error(f"Key entry save failed: {e}")
                     self._reply(
                         500,
-                        _render_form(method, logo, error="Не удалось сохранить. Попробуйте ещё раз."),
+                        _render_form(
+                            method, logo,
+                            error="Не удалось сохранить. Попробуйте ещё раз.",
+                            deferred=method in DEFER_SAVE_METHODS,
+                        ),
                     )
                     return
 
                 saved_labels = [f.label for f in METHOD_FIELDS[method] if f.setting_key in values]
-                self._reply(200, _render_saved(method, logo, saved_labels))
+                self._reply(200, _render_saved(
+                    method, logo, saved_labels, deferred=method in DEFER_SAVE_METHODS
+                ))
 
             def _read_body(self) -> Optional[bytes]:
                 try:
@@ -508,11 +538,23 @@ def _render_head(method: str, logo: Optional[str]) -> str:
     )
 
 
-def _render_form(method: str, logo: Optional[str], error: Optional[str] = None) -> str:
+def _render_form(method: str, logo: Optional[str], error: Optional[str] = None,
+                 deferred: bool = False) -> str:
+    if deferred:
+        intro = (
+            "Вставьте значения и нажмите «Передать на Деку». Пустое поле не "
+            "меняет то, что уже сохранено на Деке."
+        )
+        submit_label = "Передать на Деку"
+    else:
+        intro = (
+            "Вставьте значения и нажмите «Сохранить». Пустое поле не меняет "
+            "то, что уже сохранено на Деке."
+        )
+        submit_label = "Сохранить"
     parts = [
         _render_head(method, logo),
-        "<p>Вставьте значения и нажмите «Сохранить». Пустое поле не меняет "
-        "то, что уже сохранено на Деке.</p>",
+        f"<p>{intro}</p>",
     ]
     if error:
         parts.append(f"<p class='error'>{html.escape(error)}</p>")
@@ -529,18 +571,31 @@ def _render_form(method: str, logo: Optional[str], error: Optional[str] = None) 
             f"<input id='{name}' name='{name}' type='text' autocomplete='off' "
             "autocapitalize='off' autocorrect='off' spellcheck='false'>"
         )
-    parts.append("<button type='submit'>Сохранить</button></form>")
+    parts.append(f"<button type='submit'>{submit_label}</button></form>")
     return _render_page(_page_title(method), "".join(parts))
 
 
-def _render_saved(method: str, logo: Optional[str], saved_labels: List[str]) -> str:
+def _render_saved(method: str, logo: Optional[str], saved_labels: List[str],
+                  deferred: bool = False) -> str:
     saved = ", ".join(html.escape(label) for label in saved_labels)
+    if deferred:
+        note = (
+            f"<p class='ok'>Передано на Деку: {saved}.</p>"
+            # Окно на Деке узнаёт о значениях опросом, через секунду-две.
+            "<p>Проверьте их в окне на Деке и нажмите «Сохранить». Если "
+            "закрыть окно без сохранения, значения не применятся. Эту "
+            "страницу можно закрыть.</p>"
+        )
+    else:
+        note = (
+            f"<p class='ok'>Сохранено: {saved}.</p>"
+            # Окно на Деке узнаёт о сохранении опросом, через секунду-две.
+            "<p>Значения уже сохранены на Деке и через пару секунд появятся "
+            "в окне ввода. Эту страницу можно закрыть.</p>"
+        )
     body = (
         _render_head(method, logo) +
-        f"<p class='ok'>Сохранено: {saved}.</p>"
-        # Окно на Деке узнаёт о сохранении опросом, через секунду-две.
-        "<p>Значения уже сохранены на Деке и через пару секунд появятся "
-        "в окне ввода. Эту страницу можно закрыть.</p>"
+        note +
         "<p><a href='/' style='color:#4c9be8'>Ввести ещё раз</a></p>"
     )
     return _render_page(_page_title(method), body)

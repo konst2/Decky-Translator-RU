@@ -50,7 +50,7 @@ DEFAULTS_DOC = os.path.join(ROOT, "documentation", "settings_defaults.md")
 OCR_PROVIDERS = {"chromescreenai", "rapidocr", "ocrspace", "googlecloud", "gemini_vision"}
 TRANSLATION_PROVIDERS = {
     "mymemory", "freegoogle", "googlecloud", "yandex",
-    "gigachat", "gigachat_plus", "ct2", "opusmt",
+    "gigachat", "gigachat_plus", "openai_compatible", "ct2", "opusmt",
 }
 TEXT_ALIGNMENTS = {"left", "right", "center", "justify"}
 FONT_STYLES = {"normal", "bold", "italic", "bolditalic"}

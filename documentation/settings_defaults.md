@@ -32,7 +32,7 @@
 | `input_language` | `"en"` | Язык текста в игре (с какого переводим). |
 | `target_language` | `"ru"` | Язык перевода. Им же по умолчанию пользуется Gemini Vision. |
 | `ocr_provider` | `"chromescreenai"` | Метод распознавания: `chromescreenai`, `rapidocr`, `ocrspace`, `googlecloud`, `gemini_vision`. |
-| `translation_provider` | `"mymemory"` | Метод перевода: `mymemory`, `freegoogle`, `googlecloud`, `yandex`, `gigachat`, `gigachat_plus`, `ct2` (NLLB), `opusmt`. MyMemory выбран, потому что работает из России без ключа. Исключение на первом запуске: при OCR `googlecloud` метод перевода тоже `googlecloud`. |
+| `translation_provider` | `"mymemory"` | Метод перевода: `mymemory`, `freegoogle`, `googlecloud`, `yandex`, `gigachat`, `gigachat_plus`, `openai_compatible`, `ct2` (NLLB), `opusmt`. MyMemory выбран, потому что работает из России без ключа. Исключение на первом запуске: при OCR `googlecloud` метод перевода тоже `googlecloud`. |
 | `gemini_model` | `"gemini-2.5-flash"` | Модель Gemini для метода Gemini Vision. |
 | `translation_cache_enabled` | `true` | Кэшировать переводы: повторный текст не уходит в сервис заново. |
 

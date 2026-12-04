@@ -157,6 +157,37 @@ class KeyEntryServerTest(unittest.TestCase):
         # Второй опрос пустой: окно на Деке не подставит то же самое снова.
         self.assertEqual(self.server.pop_saved(), {})
 
+    def test_deferred_method_hands_values_over_without_saving(self):
+        # Адрес, модель и ключ OpenAI-совместимого метода ждут «Сохранить» на
+        # Деке: подменённый в сети адрес не должен начать действовать сам.
+        self.server.start("openai")
+
+        status, page = self.post_form({
+            "openai_base_url": " https://api.deepseek.com/v1 ",
+            "openai_model": "deepseek-flash",
+            "openai_api_key": "sk-test",
+        })
+
+        self.assertEqual(status, 200)
+        self.assertIn("Передано на Деку", page)
+        self.assertEqual(self.storage.saved, {})
+        self.assertEqual(self.server.pop_saved(), {
+            "openai_base_url": "https://api.deepseek.com/v1",
+            "openai_model": "deepseek-flash",
+            "openai_api_key": "sk-test",
+        })
+
+    def test_deferred_page_asks_to_confirm_on_deck(self):
+        self.server.start("openai")
+
+        status, page = self.request("GET")
+
+        self.assertEqual(status, 200)
+        self.assertIn("name='openai_base_url'", page)
+        self.assertIn("name='openai_model'", page)
+        self.assertIn("name='openai_api_key'", page)
+        self.assertIn("Передать на Деку", page)
+
     def test_empty_field_keeps_saved_value(self):
         # Вставили только folder_id — ключ не должен стереться.
         self.server.start("yandex")

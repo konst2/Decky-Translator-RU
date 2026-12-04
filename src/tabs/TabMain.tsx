@@ -372,6 +372,7 @@ export const TabMain: VFC<TabMainProps> = ({ logic, overlayVisible, providerStat
                                              settings.translationProvider === 'yandex' ? 'Яндекс' :
                                              settings.translationProvider === 'gigachat' ? 'GigaChat' :
                                              settings.translationProvider === 'gigachat_plus' ? 'GigaChat+' :
+                                             settings.translationProvider === 'openai_compatible' ? 'OpenAI-совместимый' :
                                              settings.translationProvider === 'mymemory' ? 'MyMemory' : 'Google Translate'}
                                         </span>
                                         <DataFlowIcon flow={TRANSLATION_DATA_FLOW[settings.translationProvider]} />
@@ -413,6 +414,16 @@ export const TabMain: VFC<TabMainProps> = ({ logic, overlayVisible, providerStat
                                         <>
                                             <div style={{ color: '#666', fontSize: '10px' }}>Требуется Authorization Key</div>
                                             <ReachabilityRow result={webReachability?.translation} expectedProvider={settings.translationProvider} />
+                                        </>
+                                    )}
+                                    {settings.ocrProvider !== 'gemini_vision' && settings.translationProvider === 'openai_compatible' && (
+                                        <>
+                                            <div style={{ color: '#666', fontSize: '10px' }}>
+                                                Сервер: {settings.openaiBaseUrl || 'адрес не указан'}
+                                            </div>
+                                            <div style={{ color: '#666', fontSize: '10px' }}>
+                                                Модель: {settings.openaiModel || 'не указана'}
+                                            </div>
                                         </>
                                     )}
                                     {settings.ocrProvider !== 'gemini_vision' && settings.translationProvider === 'ct2' && (

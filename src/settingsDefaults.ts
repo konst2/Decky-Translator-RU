@@ -29,12 +29,15 @@ export type SettingsDefaults = Omit<Settings,
     | 'yandexApiKey'
     | 'yandexFolderId'
     | 'gigachatApiKey'
+    | 'openaiBaseUrl'
+    | 'openaiModel'
+    | 'openaiApiKey'
     | 'myMemoryEmail'>;
 
 const OCR_PROVIDERS: readonly Settings['ocrProvider'][] =
     ['chromescreenai', 'rapidocr', 'ocrspace', 'googlecloud', 'gemini_vision'];
 const TRANSLATION_PROVIDERS: readonly Settings['translationProvider'][] =
-    ['mymemory', 'freegoogle', 'googlecloud', 'yandex', 'gigachat', 'gigachat_plus', 'ct2', 'opusmt'];
+    ['mymemory', 'freegoogle', 'googlecloud', 'yandex', 'gigachat', 'gigachat_plus', 'openai_compatible', 'ct2', 'opusmt'];
 const TEXT_ALIGNMENTS: readonly Settings['translatedTextAlignment'][] =
     ['left', 'right', 'center', 'justify'];
 const FONT_STYLES: readonly Settings['translatedTextFontStyle'][] =

@@ -26,12 +26,15 @@ export interface Settings {
     quickToggleEnabled: boolean; // Quick toggle overlay with right button in combo modes
     useFreeProviders: boolean; // Use free providers (OCR.space + free Google Translate) - deprecated, use ocrProvider
     ocrProvider: 'rapidocr' | 'ocrspace' | 'googlecloud' | 'gemini_vision' | 'chromescreenai'; // OCR provider
-    translationProvider: 'mymemory' | 'freegoogle' | 'googlecloud' | 'ct2' | 'opusmt' | 'yandex' | 'gigachat' | 'gigachat_plus'; // Translation provider
+    translationProvider: 'mymemory' | 'freegoogle' | 'googlecloud' | 'ct2' | 'opusmt' | 'yandex' | 'gigachat' | 'gigachat_plus' | 'openai_compatible'; // Translation provider
     googleApiKey: string; // Google Cloud Vision API key for text recognition
     geminiApiKey: string; // Gemini API key for Gemini Vision (free tier available)
     yandexApiKey: string; // Yandex Cloud API key for Yandex Translate
     yandexFolderId: string; // Yandex Cloud folder ID for Yandex Translate
     gigachatApiKey: string; // GigaChat Authorization Key (Base64 of Client ID and Secret)
+    openaiBaseUrl: string; // OpenAI-compatible server address, up to /v1
+    openaiModel: string; // Model name as the service shows it
+    openaiApiKey: string; // Optional: local servers (Ollama, LM Studio) have no key
     myMemoryEmail: string; // Optional email for MyMemory: raises its daily quota from 5 000 to 50 000 chars
     geminiModel: string; // Gemini model to use
     debugMode: boolean; // Debug mode for verbose console logging
@@ -56,6 +59,7 @@ const SENSITIVE_SETTINGS: (keyof Settings)[] = [
     'geminiApiKey',
     'yandexApiKey',
     'gigachatApiKey',
+    'openaiApiKey',
     'myMemoryEmail',
 ];
 
@@ -99,6 +103,9 @@ const initialSettings: Settings = {
     yandexApiKey: "",
     yandexFolderId: "",
     gigachatApiKey: "",
+    openaiBaseUrl: "",
+    openaiModel: "",
+    openaiApiKey: "",
     myMemoryEmail: "",
 };
 
@@ -170,6 +177,9 @@ export const SettingsProvider: React.FC<SettingsProviderProps> = ({
                     yandexApiKey: serverSettings.yandex_api_key || "", // Yandex API key
                     yandexFolderId: serverSettings.yandex_folder_id || "", // Yandex folder ID
                     gigachatApiKey: serverSettings.gigachat_api_key || "", // GigaChat Authorization Key
+                    openaiBaseUrl: serverSettings.openai_base_url || "", // OpenAI-compatible server
+                    openaiModel: serverSettings.openai_model || "",
+                    openaiApiKey: serverSettings.openai_api_key || "",
                     myMemoryEmail: serverSettings.mymemory_email || "", // MyMemory email
                     geminiModel: serverSettings.gemini_model || SETTINGS_DEFAULTS.geminiModel,
                     debugMode: serverSettings.debug_mode ?? SETTINGS_DEFAULTS.debugMode,
@@ -207,6 +217,8 @@ export const SettingsProvider: React.FC<SettingsProviderProps> = ({
                 logic.setHasYandexApiKey(!!serverSettings.yandex_api_key);
                 logic.setHasYandexFolderId(!!serverSettings.yandex_folder_id);
                 logic.setHasGigachatApiKey(!!serverSettings.gigachat_api_key);
+                logic.setHasOpenAiBaseUrl(!!serverSettings.openai_base_url);
+                logic.setHasOpenAiModel(!!serverSettings.openai_model);
 
                 logic.setFontScale(serverSettings.font_scale ?? SETTINGS_DEFAULTS.fontScale);
                 logic.setGroupingPower(serverSettings.grouping_power ?? SETTINGS_DEFAULTS.groupingPower);
@@ -260,6 +272,9 @@ export const SettingsProvider: React.FC<SettingsProviderProps> = ({
                 yandexApiKey: 'yandex_api_key',
                 yandexFolderId: 'yandex_folder_id',
                 gigachatApiKey: 'gigachat_api_key',
+                openaiBaseUrl: 'openai_base_url',
+                openaiModel: 'openai_model',
+                openaiApiKey: 'openai_api_key',
                 myMemoryEmail: 'mymemory_email',
                 geminiModel: 'gemini_model',
                 debugMode: 'debug_mode',
@@ -352,6 +367,12 @@ export const SettingsProvider: React.FC<SettingsProviderProps> = ({
                     break;
                 case 'gigachatApiKey':
                     logic.setHasGigachatApiKey(!!value);
+                    break;
+                case 'openaiBaseUrl':
+                    logic.setHasOpenAiBaseUrl(!!value);
+                    break;
+                case 'openaiModel':
+                    logic.setHasOpenAiModel(!!value);
                     break;
             }
 

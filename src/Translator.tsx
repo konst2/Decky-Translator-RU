@@ -59,6 +59,8 @@ export class GameTranslatorLogic {
     private hasYandexApiKey: boolean = false;
     private hasYandexFolderId: boolean = false;
     private hasGigachatApiKey: boolean = false;
+    private hasOpenAiBaseUrl: boolean = false;
+    private hasOpenAiModel: boolean = false;
 
     isOverlayVisible(): boolean {
         return this.imageState.isVisible();
@@ -619,6 +621,7 @@ export class GameTranslatorLogic {
             yandex: "Яндекс",
             gigachat: "GigaChat",
             gigachat_plus: "GigaChat+",
+            openai_compatible: "OpenAI-совместимый",
         };
         return labels[this.translationProvider] || this.translationProvider;
     }
@@ -672,6 +675,16 @@ export class GameTranslatorLogic {
         logger.debug('Translator', `GigaChat Authorization Key available: ${hasKey}`);
     }
 
+    setHasOpenAiBaseUrl = (hasBaseUrl: boolean): void => {
+        this.hasOpenAiBaseUrl = hasBaseUrl;
+        logger.debug('Translator', `OpenAI-compatible server address set: ${hasBaseUrl}`);
+    }
+
+    setHasOpenAiModel = (hasModel: boolean): void => {
+        this.hasOpenAiModel = hasModel;
+        logger.debug('Translator', `OpenAI-compatible model set: ${hasModel}`);
+    }
+
     // Runs all pre-checks that would prevent a translation from starting.
     // Returns false and shows a toast if any check fails.
     // Сначала дешёвые проверки без бэкенда (языки, ключи), потом готовность
@@ -704,7 +717,11 @@ export class GameTranslatorLogic {
         const apiKeyCheck = this.requiresApiKeyButMissing();
         if (apiKeyCheck.missing) {
             logger.warn('Translator', `Cannot start translation: ${apiKeyCheck.message}`);
-            this.notify(apiKeyCheck.message, 3000, "Настройте API-ключ на вкладке настроек перевода.");
+            this.notify(
+                apiKeyCheck.message,
+                3000,
+                apiKeyCheck.detail || "Настройте API-ключ на вкладке настроек перевода."
+            );
             return false;
         }
 
@@ -721,7 +738,7 @@ export class GameTranslatorLogic {
     }
 
     // Check if the current provider configuration requires an API key that's missing
-    private requiresApiKeyButMissing(): { missing: boolean; message: string } {
+    private requiresApiKeyButMissing(): { missing: boolean; message: string; detail?: string } {
         if (this.ocrProvider === 'gemini_vision' && !this.hasGeminiApiKey) {
             return { missing: true, message: "Для Gemini Vision требуется API-ключ Gemini" };
         }
@@ -748,6 +765,21 @@ export class GameTranslatorLogic {
             || this.translationProvider === 'gigachat_plus';
         if (usesGigachatKey && !this.hasGigachatApiKey) {
             return { missing: true, message: "Для GigaChat требуется Authorization Key" };
+        }
+
+        // The key is optional here (Ollama, LM Studio); the address and the
+        // model are not: without them there is nowhere to send the request.
+        if (this.translationProvider === 'openai_compatible') {
+            const detail = "Откройте настройки метода на вкладке «Перевод»";
+            if (!this.hasOpenAiBaseUrl && !this.hasOpenAiModel) {
+                return { missing: true, message: "Укажите адрес сервера и название модели", detail };
+            }
+            if (!this.hasOpenAiBaseUrl) {
+                return { missing: true, message: "Укажите адрес сервера", detail };
+            }
+            if (!this.hasOpenAiModel) {
+                return { missing: true, message: "Укажите название модели", detail };
+            }
         }
 
         return { missing: false, message: "" };

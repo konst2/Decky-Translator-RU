@@ -22,6 +22,7 @@ import { call, toaster } from "@decky/api";
 import { useSettings } from "../SettingsContext";
 import { BottomSpacer } from "./BottomSpacer";
 import { ApiKeyModal } from "./ApiKeyModal";
+import { OpenAiSettingsModal } from "../openai/OpenAiSettingsModal";
 import { openGlossaryModal } from "../glossary/GlossaryModal";
 import { DataFlowBadge, OCR_DATA_FLOW, TRANSLATION_DATA_FLOW } from "./DataFlowBadge";
 import { HiKey, HiEnvelope, HiLockClosed, HiInboxArrowDown, HiTrash, HiXMark, HiXCircle, HiExclamationTriangle, HiInformationCircle } from "react-icons/hi2";
@@ -41,6 +42,8 @@ import yandexTranslateLogo from "../../assets/yandex-translate-logo.png";
 import mymemoryLogo from "../../assets/mymemory-logo.png";
 // @ts-ignore
 import gigachatLogo from "../../assets/gigachat-logo.png";
+// @ts-ignore
+import openaiLogo from "../../assets/openai-logo.png";
 // @ts-ignore
 import steamdeckLogo from "../../assets/steamdeck-logo.png";
 // @ts-ignore
@@ -107,6 +110,7 @@ const cacheProviderLabel = (p: string) => ({
     yandex: "Яндекс",
     gigachat: "GigaChat",
     gigachat_plus: "GigaChat+",
+    openai_compatible: "OpenAI-совместимый",
     gemini_vision: "Gemini Vision",
 } as Record<string, string>)[p] || p || "?";
 
@@ -1328,6 +1332,7 @@ export const TabTranslation: VFC<TabTranslationProps> = ({ scrollTarget, onScrol
                                         { label: <ProviderOptionLabel name="Яндекс" needs={keyNeeds(!!settings.yandexApiKey && !!settings.yandexFolderId)} />, data: "yandex" },
                                         { label: <ProviderOptionLabel name="GigaChat" needs={keyNeeds(!!settings.gigachatApiKey)} />, data: "gigachat" },
                                         { label: <ProviderOptionLabel name="GigaChat+" needs={keyNeeds(!!settings.gigachatApiKey)} note="с контекстом" />, data: "gigachat_plus" },
+                                        { label: <ProviderOptionLabel name="OpenAI-совместимый" />, data: "openai_compatible" },
                                         { label: <ProviderOptionLabel name="MyMemory" />, data: "mymemory" },
                                         { label: <ProviderOptionLabel name="Локально" needs={downloadNeeds(nllb)} />, data: "ct2" },
                                         { label: <ProviderOptionLabel name="Локально" variant="en→ru" needs={downloadNeeds(opusmt)} note="лёгкая" />, data: "opusmt" },
@@ -1429,6 +1434,30 @@ export const TabTranslation: VFC<TabTranslationProps> = ({ scrollTarget, onScrol
                                             backgroundColor: gigachatDotColor
                                         }} />
                                     </div>
+                                </DialogButton>
+                            )}
+                            {settings.translationProvider === 'openai_compatible' && (
+                                <DialogButton
+                                    onClick={() => {
+                                        showModal(
+                                            <OpenAiSettingsModal
+                                                current={{
+                                                    baseUrl: settings.openaiBaseUrl,
+                                                    model: settings.openaiModel,
+                                                    apiKey: settings.openaiApiKey,
+                                                }}
+                                                onSave={async ({ baseUrl, model, apiKey }) => {
+                                                    const savedBaseUrl = await updateSetting('openaiBaseUrl', baseUrl, 'Адрес сервера');
+                                                    const savedModel = await updateSetting('openaiModel', model, 'Название модели');
+                                                    const savedKey = await updateSetting('openaiApiKey', apiKey, 'API-ключ');
+                                                    return savedBaseUrl && savedModel && savedKey;
+                                                }}
+                                            />
+                                        );
+                                    }}
+                                    style={{ minWidth: "40px", width: "40px", padding: "10px 0" }}
+                                >
+                                    <HiKey />
                                 </DialogButton>
                             )}
                             {settings.translationProvider === 'mymemory' && (
@@ -1607,6 +1636,27 @@ export const TabTranslation: VFC<TabTranslationProps> = ({ scrollTarget, onScrol
                                     )}
                                     {!settings.gigachatApiKey && (
                                         <div style={{ color: "#ff6b6b", marginTop: "4px" }}>Необходимо добавить Authorization Key</div>
+                                    )}
+                                </>
+                            )}
+                            {settings.ocrProvider !== 'gemini_vision' && settings.translationProvider === 'openai_compatible' && (
+                                <>
+                                    <div style={{ display: "flex", alignItems: "center", gap: "8px", marginBottom: "8px" }}>
+                                        <img src={openaiLogo} alt="" style={{ height: "18px" }} />
+                                        <span style={{ fontWeight: "bold", color: "#dcdedf" }}>OpenAI-совместимый</span>
+                                    </div>
+                                    <ProviderRating quality={3} speed={2} />
+                                    <DataFlowBadge flow={TRANSLATION_DATA_FLOW.openai_compatible} />
+                                    <div>- Подойдёт любой сервис с API OpenAI: DeepSeek, OpenRouter, Groq</div>
+                                    <div>- Или сервер на своём ПК: Ollama, LM Studio — ключ не нужен</div>
+                                    <div>- Нужны адрес сервера и название модели, их вводят вручную</div>
+                                    <div>- Скорость и качество зависят от выбранной модели</div>
+                                    <div>- Перевод идёт моделью: медленнее машинного перевода</div>
+                                    {!settings.openaiBaseUrl && (
+                                        <div style={{ color: "#ff6b6b", marginTop: "4px" }}>Необходимо указать адрес сервера</div>
+                                    )}
+                                    {!settings.openaiModel && (
+                                        <div style={{ color: "#ff6b6b", marginTop: "4px" }}>Необходимо указать название модели</div>
                                     )}
                                 </>
                             )}
