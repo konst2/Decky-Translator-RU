@@ -855,6 +855,7 @@ export const TabTranslation: VFC<TabTranslationProps> = ({ scrollTarget, onScrol
     const translationListKey = [
         keyNeeds(!!settings.yandexApiKey && !!settings.yandexFolderId),
         keyNeeds(!!settings.gigachatApiKey),
+        keyNeeds(!!settings.openaiBaseUrl && !!settings.openaiModel),
         downloadNeeds(nllb),
         downloadNeeds(opusmt),
         keyNeeds(!!settings.googleApiKey),
@@ -1332,7 +1333,7 @@ export const TabTranslation: VFC<TabTranslationProps> = ({ scrollTarget, onScrol
                                         { label: <ProviderOptionLabel name="Яндекс" needs={keyNeeds(!!settings.yandexApiKey && !!settings.yandexFolderId)} />, data: "yandex" },
                                         { label: <ProviderOptionLabel name="GigaChat" needs={keyNeeds(!!settings.gigachatApiKey)} />, data: "gigachat" },
                                         { label: <ProviderOptionLabel name="GigaChat+" needs={keyNeeds(!!settings.gigachatApiKey)} note="с контекстом" />, data: "gigachat_plus" },
-                                        { label: <ProviderOptionLabel name="OpenAI-совместимый" />, data: "openai_compatible" },
+                                        { label: <ProviderOptionLabel name="OpenAI-совместимый" needs={keyNeeds(!!settings.openaiBaseUrl && !!settings.openaiModel)} />, data: "openai_compatible" },
                                         { label: <ProviderOptionLabel name="MyMemory" />, data: "mymemory" },
                                         { label: <ProviderOptionLabel name="Локально" needs={downloadNeeds(nllb)} />, data: "ct2" },
                                         { label: <ProviderOptionLabel name="Локально" variant="en→ru" needs={downloadNeeds(opusmt)} note="лёгкая" />, data: "opusmt" },
