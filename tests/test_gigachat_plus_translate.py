@@ -10,12 +10,19 @@ import os
 import sqlite3
 import tempfile
 import unittest
+from dataclasses import replace
 from unittest.mock import patch
 
 from providers import gigachat_plus_translate as gp
+from providers import glossary_translate as gl
 from providers.base import ProviderType, TranslationSupersededError
 from providers.gigachat_client import GigaChatClient
-from providers.glossary_store import GlossaryKey, GlossaryStore
+from providers.glossary_store import (
+    REJECTED_BY_CLEANUP,
+    REJECTED_BY_USER,
+    GlossaryKey,
+    GlossaryStore,
+)
 from test_gigachat_translate import (
     API_KEY,
     REFUSAL,
@@ -39,7 +46,7 @@ def _never_start_timer(seconds, callback):
 # A real cleanup timer would fire 5 s later in the middle of another test
 # and send a request through whatever HTTP fake is active then. No test
 # starts one; the cleanup tests drive the timer by hand (ManualTimers).
-_timer_patch = patch.object(gp, "_start_timer", _never_start_timer)
+_timer_patch = patch.object(gl, "_start_timer", _never_start_timer)
 
 
 def setUpModule():
@@ -89,7 +96,7 @@ class GigaChatPlusPromptTest(unittest.TestCase):
             run(p.translate_batch(["Hello"], "en", "ru"))
             run(p.translate_batch(["Hello"], "en", "de"))
 
-        self.assertIn(gp._RUSSIAN_ADDRESS_RULE, system_prompt(api.chat_calls[0]))
+        self.assertIn(gl._RUSSIAN_ADDRESS_RULE, system_prompt(api.chat_calls[0]))
         self.assertNotIn("«ты» или «вы»", system_prompt(api.chat_calls[1]).casefold())
 
     def test_address_is_chosen_by_relationship_not_always_formal(self):
@@ -150,7 +157,7 @@ class GigaChatPlusGlossaryTest(unittest.TestCase):
         self.assertEqual(p.glossary_entries(), [("Mind Flayer", "Свежеватель разума")])
 
     def test_junk_in_glossary_part_does_not_break_translation(self):
-        long_term = "x" * (gp._MAX_TERM_LENGTH + 1)
+        long_term = "x" * (gl._MAX_TERM_LENGTH + 1)
         api = FakeApi(chat_contents=[
             "1. Привет\n2. Тав пришёл\n---\nНовых терминов нет.\n → пусто\n"
             f"{long_term} → длинно\nok → \nTav → Тав (м)"
@@ -419,9 +426,9 @@ class GigaChatPlusGlossaryTest(unittest.TestCase):
         self.assertEqual(entries, {"Ukon": "Уконом"})
 
     def test_name_and_gender_for_the_window(self):
-        self.assertEqual(gp.name_and_gender("Шэдоухарт (ж)"), ("Шэдоухарт", "ж"))
-        self.assertEqual(gp.name_and_gender("Гейл (м)"), ("Гейл", "м"))
-        self.assertEqual(gp.name_and_gender("Врата Балдура"), ("Врата Балдура", ""))
+        self.assertEqual(gl.name_and_gender("Шэдоухарт (ж)"), ("Шэдоухарт", "ж"))
+        self.assertEqual(gl.name_and_gender("Гейл (м)"), ("Гейл", "м"))
+        self.assertEqual(gl.name_and_gender("Врата Балдура"), ("Врата Балдура", ""))
 
     def test_ending_change_rule(self):
         cases = [
@@ -437,7 +444,7 @@ class GigaChatPlusGlossaryTest(unittest.TestCase):
         ]
         for old, new, expected in cases:
             with self.subTest(old=old, new=new):
-                self.assertEqual(gp._is_ending_change(old, new), expected)
+                self.assertEqual(gl._is_ending_change(old, new), expected)
 
     def test_missing_separator_retries_without_context(self):
         # Without a separator any line after the translations would be glued
@@ -548,8 +555,8 @@ class GigaChatPlusGlossaryTest(unittest.TestCase):
             "1. список\n---\n" + "\n".join(f"{name} → {name}-ру" for name in names),
         ])
         p = provider()
-        with patch.object(gp, "_MAX_GLOSSARY_ENTRIES", 6), fake_http(api), \
-                self.assertLogs(gp.logger, level="INFO") as logs:
+        with patch.object(gl, "_MAX_GLOSSARY_ENTRIES", 6), fake_http(api), \
+                self.assertLogs(gl.logger, level="INFO") as logs:
             run(p.translate_batch(["Oshtor"], "en", "ru"))
             run(p.translate_batch([roster], "en", "ru"))
 
@@ -583,8 +590,8 @@ class GigaChatPlusGlossaryTest(unittest.TestCase):
     def test_eviction_on_merge_is_logged(self):
         api = FakeApi(chat_contents=["1. а б в\n---\nA → А\nB → Б\nC → В"])
         p = provider()
-        with patch.object(gp, "_MAX_GLOSSARY_ENTRIES", 2), fake_http(api), \
-                self.assertLogs(gp.logger, level="INFO") as logs:
+        with patch.object(gl, "_MAX_GLOSSARY_ENTRIES", 2), fake_http(api), \
+                self.assertLogs(gl.logger, level="INFO") as logs:
             run(p.translate_batch(["a b c"], "en", "ru"))
 
         self.assertTrue(any("glossary full (2), evicted: A" in line for line in logs.output))
@@ -596,7 +603,7 @@ class GigaChatPlusGlossaryTest(unittest.TestCase):
             "1. а в\n---\nC → В",
         ])
         p = provider()
-        with patch.object(gp, "_MAX_GLOSSARY_ENTRIES", 2), fake_http(api):
+        with patch.object(gl, "_MAX_GLOSSARY_ENTRIES", 2), fake_http(api):
             run(p.translate_batch(["a b"], "en", "ru"))
             run(p.translate_batch(["a c"], "en", "ru"))
 
@@ -713,13 +720,13 @@ class GigaChatPlusSavedGlossaryTest(unittest.TestCase):
             "1. а\n---",
             "1. в\n---\nC → В",
         ])
-        with patch.object(gp, "_MAX_GLOSSARY_ENTRIES", 2), fake_http(api):
+        with patch.object(gl, "_MAX_GLOSSARY_ENTRIES", 2), fake_http(api):
             first = self.provider()
             run(first.translate_batch(["a b"], "en", "ru"))
-            with patch.object(gp.time, "time", return_value=10**10):
+            with patch.object(gl.time, "time", return_value=10**10):
                 run(first.translate_batch(["a"], "en", "ru"))
             restarted = self.provider()
-            with patch.object(gp.time, "time", return_value=10**10 + 1):
+            with patch.object(gl.time, "time", return_value=10**10 + 1):
                 run(restarted.translate_batch(["c"], "en", "ru"))
 
         self.assertEqual(restarted.glossary_entries(), [("A", "А"), ("C", "В")])
@@ -740,8 +747,8 @@ class GigaChatPlusSavedGlossaryTest(unittest.TestCase):
     def test_failed_load_does_not_let_a_save_wipe_the_stored_glossary(self):
         api = FakeApi(chat_contents=["1. Тав\n---\nTav → Тав (м)"])
         self.store.replace_entries(BG3_KEY, "Baldur's Gate 3", [
-            gp.GlossaryEntry("karlach", "Karlach", "Карлах (ж)", 1),
-            gp.GlossaryEntry("gale", "Gale", "Гейл (м)", 2),
+            gl.GlossaryEntry("karlach", "Karlach", "Карлах (ж)", 1),
+            gl.GlossaryEntry("gale", "Gale", "Гейл (м)", 2),
         ])
         p = self.provider()
         # Only the read fails (e.g. "database is locked"); writes work.
@@ -767,14 +774,14 @@ class GigaChatPlusSavedGlossaryTest(unittest.TestCase):
 
     def test_loaded_glossary_is_trimmed_to_the_limit_and_eviction_is_logged(self):
         self.store.replace_entries(BG3_KEY, "Baldur's Gate 3", [
-            gp.GlossaryEntry("a", "A", "А", 1),
-            gp.GlossaryEntry("b", "B", "Б", 2),
-            gp.GlossaryEntry("c", "C", "В", 3),
+            gl.GlossaryEntry("a", "A", "А", 1),
+            gl.GlossaryEntry("b", "B", "Б", 2),
+            gl.GlossaryEntry("c", "C", "В", 3),
         ])
         api = FakeApi(chat_contents=["1. Привет\n---"])
         p = self.provider()
-        with patch.object(gp, "_MAX_GLOSSARY_ENTRIES", 2), fake_http(api), \
-                self.assertLogs(gp.logger, level="INFO") as logs:
+        with patch.object(gl, "_MAX_GLOSSARY_ENTRIES", 2), fake_http(api), \
+                self.assertLogs(gl.logger, level="INFO") as logs:
             run(p.translate_batch(["Hello"], "en", "ru"))
 
         self.assertEqual(p.glossary_entries(), [("B", "Б"), ("C", "В")])
@@ -993,7 +1000,7 @@ class GigaChatPlusSpeechTest(unittest.TestCase):
         return api
 
     def speech(self, term="Ukon"):
-        return self.p._glossary[gp._match_key(term)].speech
+        return self.p._glossary[gl._match_key(term)].speech
 
     def test_parse_speech_lines(self):
         text = (
@@ -1004,7 +1011,7 @@ class GigaChatPlusSpeechTest(unittest.TestCase):
             "Речь: Nekone без тире\n"
             "Речь: Oshtor — " + "очень " * 20 + "\n"
         )
-        self.assertEqual(gp._parse_speech(text), [
+        self.assertEqual(gl._parse_speech(text), [
             ("Ukon", "грубо, коротко, на «ты»"),
             ("Куон", "игриво, с усмешкой"),
             ("Haku", "лениво"),
@@ -1431,7 +1438,7 @@ class GigaChatPlusManagerTest(unittest.TestCase):
         self.assertTrue(m.allow_rejected_term(BG3_ID, "en", "ru", "gallery"))
         self.assertEqual(m.get_rejected_terms(BG3_ID, "en", "ru"), [])
         # The window's "35 of 60" and its "nearly full" hint.
-        self.assertEqual(m.get_glossary_capacity(), (gp._MAX_GLOSSARY_ENTRIES, 40))
+        self.assertEqual(m.get_glossary_capacity(), (gl._MAX_GLOSSARY_ENTRIES, 40))
 
     def test_both_methods_use_the_managers_client(self):
         from providers.gigachat_translate import GigaChatTranslateProvider
@@ -1465,23 +1472,23 @@ class GigaChatPlusInterfaceLabelTest(unittest.TestCase):
     """Interface labels proposed by the model never reach the glossary."""
 
     def test_glued_labels_are_split_into_words(self):
-        self.assertEqual(gp._term_words("lb Back"), ["lb", "back"])
-        self.assertEqual(gp._term_words("SaveBack"), ["save", "back"])
-        self.assertEqual(gp._term_words("QSaveQLoad"), ["q", "save", "q", "load"])
-        self.assertEqual(gp._term_words("BHide Window"), ["b", "hide", "window"])
-        self.assertEqual(gp._term_words("Q.Save"), ["q", "save"])
-        self.assertEqual(gp._term_words("Skip>>"), ["skip"])
+        self.assertEqual(gl._term_words("lb Back"), ["lb", "back"])
+        self.assertEqual(gl._term_words("SaveBack"), ["save", "back"])
+        self.assertEqual(gl._term_words("QSaveQLoad"), ["q", "save", "q", "load"])
+        self.assertEqual(gl._term_words("BHide Window"), ["b", "hide", "window"])
+        self.assertEqual(gl._term_words("Q.Save"), ["q", "save"])
+        self.assertEqual(gl._term_words("Skip>>"), ["skip"])
         # A run of capitals is one word; names keep their parts.
-        self.assertEqual(gp._term_words("HP"), ["hp"])
-        self.assertEqual(gp._term_words("LeBlanc"), ["le", "blanc"])
-        self.assertEqual(gp._term_words("Lae'zel"), ["lae", "zel"])
+        self.assertEqual(gl._term_words("HP"), ["hp"])
+        self.assertEqual(gl._term_words("LeBlanc"), ["le", "blanc"])
+        self.assertEqual(gl._term_words("Lae'zel"), ["lae", "zel"])
 
     def test_interface_terms(self):
         for term in ("lb Back", "Auto Mode", "AutoMode", "Y Auto Mode", "BHide Window", "Backlog",
                      "ASave", "SaveBack", "LB Backlog", "QSaveQLoad", "RE Skip", "Skip>>",
                      "Message Log", "A Next", ">>", "42"):
             with self.subTest(term=term):
-                self.assertTrue(gp._is_interface_term(term))
+                self.assertTrue(gl._is_interface_term(term))
 
     def test_names_are_not_interface_terms(self):
         # Whole words only: a listed word inside a longer word does not count.
@@ -1489,7 +1496,7 @@ class GigaChatPlusInterfaceLabelTest(unittest.TestCase):
                      "Logan", "LeBlanc", "Lae'zel", "X-23", "Agent Y", "2B", "Selûne", "Ukon",
                      "Lt. Surge"):
             with self.subTest(term=term):
-                self.assertFalse(gp._is_interface_term(term))
+                self.assertFalse(gl._is_interface_term(term))
 
     def test_interface_labels_are_dropped_and_names_kept(self):
         # A visual novel screen: a line of dialogue and the button bar
@@ -1499,7 +1506,7 @@ class GigaChatPlusInterfaceLabelTest(unittest.TestCase):
             "Haku → Хаку (м)\nlb Back → Назад\nBHide Window → Скрыть окно\nSaveBack → Сохранить"
         ])
         p = provider("Utawarerumono")
-        with fake_http(api), self.assertLogs(gp.logger, level="INFO") as logs:
+        with fake_http(api), self.assertLogs(gl.logger, level="INFO") as logs:
             result = run(p.translate_batch(["Haku, you're blushing!", "lb Back BHide Window SaveBack"], "en", "ru"))
 
         self.assertEqual(result, ["Хаку, ты покраснел!", "Назад Скрыть окно Сохранить"])
@@ -1578,7 +1585,7 @@ class GigaChatPlusBlackListTest(unittest.TestCase):
 
         shown = p.rejected_for(BG3_ID, "en", "ru")
         self.assertEqual([(item.term, item.translation, item.reason) for item in shown],
-                         [("Gallery", "Галерея", gp.REJECTED_BY_USER)])
+                         [("Gallery", "Галерея", REJECTED_BY_USER)])
 
     def test_forbid_in_another_game_goes_to_its_saved_glossary(self):
         self.learned(self.provider())
@@ -1622,14 +1629,14 @@ class GigaChatPlusCleanupAnswerTest(unittest.TestCase):
     """The cleanup answer is trusted only when it is numbers and commas."""
 
     def test_numbers_are_accepted(self):
-        self.assertEqual(gp._parse_cleanup_answer("3, 7,12", 20), [3, 7, 12])
-        self.assertEqual(gp._parse_cleanup_answer(" 3,7. ", 20), [3, 7])
+        self.assertEqual(gl._parse_cleanup_answer("3, 7,12", 20), [3, 7, 12])
+        self.assertEqual(gl._parse_cleanup_answer(" 3,7. ", 20), [3, 7])
 
     def test_nothing_to_delete(self):
-        self.assertEqual(gp._parse_cleanup_answer("нет", 20), [])
-        self.assertEqual(gp._parse_cleanup_answer("Нет.", 20), [])
+        self.assertEqual(gl._parse_cleanup_answer("нет", 20), [])
+        self.assertEqual(gl._parse_cleanup_answer("Нет.", 20), [])
         # The prompt quotes the word, the model may copy the quotes.
-        self.assertEqual(gp._parse_cleanup_answer("«нет»", 20), [])
+        self.assertEqual(gl._parse_cleanup_answer("«нет»", 20), [])
 
     def test_untrusted_answers(self):
         cases = {
@@ -1646,7 +1653,7 @@ class GigaChatPlusCleanupAnswerTest(unittest.TestCase):
         }
         for name, answer in cases.items():
             with self.subTest(name):
-                self.assertIsNone(gp._parse_cleanup_answer(answer, 20))
+                self.assertIsNone(gl._parse_cleanup_answer(answer, 20))
 
 
 class ManualTimers:
@@ -1711,7 +1718,7 @@ class GigaChatPlusCleanupTest(unittest.TestCase):
 
     def provider(self, glossary=CLEANUP_GLOSSARY):
         """A provider whose saved glossary holds `glossary`, loaded as on a game start."""
-        entries = [gp.GlossaryEntry(gp._match_key(term), term, translation, 1)
+        entries = [gl.GlossaryEntry(gl._match_key(term), term, translation, 1)
                    for term, translation in glossary]
         self.store.replace_entries(BG3_KEY, "Utawarerumono", entries)
         p = gp.GigaChatPlusTranslateProvider(api_key=API_KEY, glossary_store=self.store)
@@ -1727,9 +1734,9 @@ class GigaChatPlusCleanupTest(unittest.TestCase):
 
     def fire_after_idle(self, p, cleanup_answer):
         """Let the idle time pass and fire the timer; returns the fake API."""
-        self.now += gp._CLEANUP_IDLE_SECONDS
+        self.now += gl._CLEANUP_IDLE_SECONDS
         api = FakeApi(chat_contents=[cleanup_answer])
-        with fake_http(api), self.assertLogs(gp.logger, level="INFO") as logs:
+        with fake_http(api), self.assertLogs(gl.logger, level="INFO") as logs:
             self.timers.fire()
         self.logs = logs.output
         return api
@@ -1748,7 +1755,7 @@ class GigaChatPlusCleanupTest(unittest.TestCase):
         self.assertEqual(self.terms(p), ["Haku", "Kuon", "Yamato"])
         self.assertCountEqual(
             [(item.term, item.reason) for item in self.store.load_rejected(BG3_KEY)],
-            [("Gallery", gp.REJECTED_BY_CLEANUP), ("Text Speed", gp.REJECTED_BY_CLEANUP)],
+            [("Gallery", REJECTED_BY_CLEANUP), ("Text Speed", REJECTED_BY_CLEANUP)],
         )
         prompt = user_prompt(api.chat_calls[0])
         self.assertIn("Ответь только номерами", prompt)
@@ -1793,7 +1800,7 @@ class GigaChatPlusCleanupTest(unittest.TestCase):
     def test_refusal_removes_nothing_and_is_not_shown(self):
         p = self.provider()
         self.translate(p)
-        self.now += gp._CLEANUP_IDLE_SECONDS
+        self.now += gl._CLEANUP_IDLE_SECONDS
 
         api = FakeApi(chat_responses=[chat_response(REFUSAL, "blacklist")])
         with fake_http(api):
@@ -1804,7 +1811,7 @@ class GigaChatPlusCleanupTest(unittest.TestCase):
     def test_result_is_dropped_if_the_user_edited_the_glossary_meanwhile(self):
         p = self.provider()
         self.translate(p)
-        self.now += gp._CLEANUP_IDLE_SECONDS
+        self.now += gl._CLEANUP_IDLE_SECONDS
         api = FakeApi(chat_contents=["2, 4"])
 
         def post_and_delete(*args, **kwargs):
@@ -1828,7 +1835,7 @@ class GigaChatPlusCleanupTest(unittest.TestCase):
         self.translate(p)
 
         self.assertEqual(len(self.timers.pending()), 1)
-        self.assertEqual(self.timers.pending()[0].seconds, gp._CLEANUP_IDLE_SECONDS)
+        self.assertEqual(self.timers.pending()[0].seconds, gl._CLEANUP_IDLE_SECONDS)
 
     def test_each_translation_restarts_the_timer(self):
         p = self.provider()
@@ -1841,7 +1848,7 @@ class GigaChatPlusCleanupTest(unittest.TestCase):
     def test_no_cleanup_while_a_translation_is_running(self):
         p = self.provider()
         self.translate(p)
-        self.now += gp._CLEANUP_IDLE_SECONDS
+        self.now += gl._CLEANUP_IDLE_SECONDS
         p._translations_running = 1
 
         api = FakeApi()
@@ -1853,7 +1860,7 @@ class GigaChatPlusCleanupTest(unittest.TestCase):
     def test_no_cleanup_before_the_idle_time(self):
         p = self.provider()
         self.translate(p)
-        self.now += gp._CLEANUP_IDLE_SECONDS - 1
+        self.now += gl._CLEANUP_IDLE_SECONDS - 1
 
         api = FakeApi()
         with fake_http(api):
@@ -1865,19 +1872,19 @@ class GigaChatPlusCleanupTest(unittest.TestCase):
         p = self.provider()
         self.translate(p)
         self.fire_after_idle(p, "нет")
-        p._new_since_cleanup = gp._CLEANUP_AFTER_NEW_ENTRIES
+        p._new_since_cleanup = gl._CLEANUP_AFTER_NEW_ENTRIES
 
         self.translate(p)
         self.assertEqual(self.timers.pending(), [])
 
-        self.now += gp._CLEANUP_MIN_INTERVAL_SECONDS
+        self.now += gl._CLEANUP_MIN_INTERVAL_SECONDS
         self.translate(p)
         self.assertEqual(len(self.timers.pending()), 1)
 
     def test_failed_cleanup_is_not_retried_at_once(self):
         p = self.provider()
         self.translate(p)
-        self.now += gp._CLEANUP_IDLE_SECONDS
+        self.now += gl._CLEANUP_IDLE_SECONDS
         api = FakeApi(chat_responses=[chat_response(REFUSAL, "blacklist")])
         with fake_http(api):
             self.timers.fire()
@@ -1890,11 +1897,11 @@ class GigaChatPlusCleanupTest(unittest.TestCase):
         p = self.provider()
         self.translate(p)
         self.fire_after_idle(p, "нет")
-        self.now += gp._CLEANUP_MIN_INTERVAL_SECONDS
+        self.now += gl._CLEANUP_MIN_INTERVAL_SECONDS
         all_names = ["Aaron", "Bella", "Cyrus", "Dora", "Ezra", "Fiona", "Gideon", "Hana", "Ivan"]
         # One entry below the threshold. Two answers: one answer may add only
         # _MAX_NEW_ENTRIES_PER_ANSWER entries.
-        names = all_names[:gp._CLEANUP_AFTER_NEW_ENTRIES - 1]
+        names = all_names[:gl._CLEANUP_AFTER_NEW_ENTRIES - 1]
         half = len(names) // 2
 
         self.translate(p, "1. x\n---\n" + "\n".join(f"{n} → {n}" for n in names[:half]), " ".join(names))
@@ -1909,14 +1916,14 @@ class GigaChatPlusCleanupTest(unittest.TestCase):
         p = self.provider(filler)
         self.translate(p)
         self.fire_after_idle(p, "нет")
-        self.now += gp._CLEANUP_MIN_INTERVAL_SECONDS
+        self.now += gl._CLEANUP_MIN_INTERVAL_SECONDS
 
         self.translate(p, "1. x\n---\nAaron → Аарон\nBella → Белла\nCyrus → Сайрус", "Aaron Bella Cyrus")
 
         self.assertEqual(len(self.timers.pending()), 1)
 
     def test_switch_off(self):
-        with patch.object(gp, "_GLOSSARY_CLEANUP_ENABLED", False):
+        with patch.object(gl, "_GLOSSARY_CLEANUP_ENABLED", False):
             p = self.provider()
             self.translate(p)
 
@@ -1926,8 +1933,8 @@ class GigaChatPlusCleanupTest(unittest.TestCase):
 
     def next_cleanup(self, p, cleanup_answer="нет"):
         """Make the next cleanup due and run it; returns its prompt."""
-        self.now += gp._CLEANUP_MIN_INTERVAL_SECONDS
-        p._new_since_cleanup = gp._CLEANUP_AFTER_NEW_ENTRIES
+        self.now += gl._CLEANUP_MIN_INTERVAL_SECONDS
+        p._new_since_cleanup = gl._CLEANUP_AFTER_NEW_ENTRIES
         self.translate(p)
         api = self.fire_after_idle(p, cleanup_answer)
         return user_prompt(api.chat_calls[0])
@@ -1941,9 +1948,9 @@ class GigaChatPlusCleanupTest(unittest.TestCase):
         second_logs = self.logs
         third = self.next_cleanup(p)
 
-        self.assertTrue(first.startswith(gp._CLEANUP_COMMON_WORDS_INSTRUCTION))
-        self.assertTrue(second.startswith(gp._CLEANUP_INSTRUCTION))
-        self.assertTrue(third.startswith(gp._CLEANUP_COMMON_WORDS_INSTRUCTION))
+        self.assertTrue(first.startswith(gl._CLEANUP_COMMON_WORDS_INSTRUCTION))
+        self.assertTrue(second.startswith(gl._CLEANUP_INSTRUCTION))
+        self.assertTrue(third.startswith(gl._CLEANUP_COMMON_WORDS_INSTRUCTION))
         self.assertTrue(any("cleanup (interface)" in line for line in second_logs))
 
     def test_failed_cleanup_passes_the_turn(self):
@@ -1959,13 +1966,13 @@ class GigaChatPlusCleanupTest(unittest.TestCase):
             with self.subTest(name):
                 p = self.provider()
                 self.translate(p)
-                self.now += gp._CLEANUP_IDLE_SECONDS
+                self.now += gl._CLEANUP_IDLE_SECONDS
                 api = FakeApi(chat_responses=responses)
                 with fake_http(api):
                     self.timers.fire()
                 self.assertGreater(len(api.chat_calls), 0)  # the cleanup did start and fail
 
-                self.assertTrue(self.next_cleanup(p).startswith(gp._CLEANUP_INSTRUCTION))
+                self.assertTrue(self.next_cleanup(p).startswith(gl._CLEANUP_INSTRUCTION))
 
     def test_common_words_are_moved_to_the_black_list(self):
         p = self.provider([("Haku", "Хаку (м)"), ("Old man", "старик"), ("Kuon", "Куон (ж)"),
@@ -1977,7 +1984,7 @@ class GigaChatPlusCleanupTest(unittest.TestCase):
         self.assertEqual(self.terms(p), ["Haku", "Kuon", "Yamato"])
         self.assertCountEqual(
             [(item.term, item.reason) for item in self.store.load_rejected(BG3_KEY)],
-            [("Old man", gp.REJECTED_BY_CLEANUP), ("Tenant", gp.REJECTED_BY_CLEANUP)],
+            [("Old man", REJECTED_BY_CLEANUP), ("Tenant", REJECTED_BY_CLEANUP)],
         )
         self.assertTrue(any("cleanup (common words): rejected 2" in line for line in self.logs))
 
@@ -1988,21 +1995,21 @@ class GigaChatPlusCleanupTest(unittest.TestCase):
 
         prompt = self.next_cleanup(p, "2, 4")
 
-        self.assertTrue(prompt.startswith(gp._CLEANUP_INSTRUCTION))
+        self.assertTrue(prompt.startswith(gl._CLEANUP_INSTRUCTION))
         self.assertEqual(self.terms(p), ["Haku", "Kuon", "Yamato"])
         self.assertCountEqual(
             [(item.term, item.reason) for item in self.store.load_rejected(BG3_KEY)],
-            [("Gallery", gp.REJECTED_BY_CLEANUP), ("Text Speed", gp.REJECTED_BY_CLEANUP)],
+            [("Gallery", REJECTED_BY_CLEANUP), ("Text Speed", REJECTED_BY_CLEANUP)],
         )
         self.assertTrue(any("cleanup (interface): rejected 2" in line for line in self.logs))
 
     def test_with_one_kind_off_the_other_runs_every_time(self):
         cases = {
-            "_CLEANUP_COMMON_WORDS_ENABLED": gp._CLEANUP_INSTRUCTION,
-            "_CLEANUP_INTERFACE_ENABLED": gp._CLEANUP_COMMON_WORDS_INSTRUCTION,
+            "_CLEANUP_COMMON_WORDS_ENABLED": gl._CLEANUP_INSTRUCTION,
+            "_CLEANUP_INTERFACE_ENABLED": gl._CLEANUP_COMMON_WORDS_INSTRUCTION,
         }
         for switch, instruction in cases.items():
-            with self.subTest(off=switch), patch.object(gp, switch, False):
+            with self.subTest(off=switch), patch.object(gl, switch, False):
                 p = self.provider()
                 self.translate(p)
                 first = user_prompt(self.fire_after_idle(p, "нет").chat_calls[0])
@@ -2012,8 +2019,8 @@ class GigaChatPlusCleanupTest(unittest.TestCase):
                 self.assertTrue(second.startswith(instruction))
 
     def test_both_kinds_off_is_a_switch_off(self):
-        with patch.object(gp, "_CLEANUP_COMMON_WORDS_ENABLED", False), \
-                patch.object(gp, "_CLEANUP_INTERFACE_ENABLED", False):
+        with patch.object(gl, "_CLEANUP_COMMON_WORDS_ENABLED", False), \
+                patch.object(gl, "_CLEANUP_INTERFACE_ENABLED", False):
             p = self.provider()
             self.translate(p)
 
@@ -2025,7 +2032,7 @@ class GigaChatPlusCleanupTest(unittest.TestCase):
         # Yamato has no gender, so only the speech note protects it.
         with p._glossary_lock:
             yamato = p._glossary["yamato"]
-            p._glossary["yamato"] = gp.replace(yamato, speech="торжественно")
+            p._glossary["yamato"] = replace(yamato, speech="торжественно")
 
         self.fire_after_idle(p, "5")
 
@@ -2047,7 +2054,7 @@ class GigaChatPlusCleanupTest(unittest.TestCase):
         names = ["Aaron", "Bella", "Cyrus"]
         self.translate(p, "1. x\n---\n" + "\n".join(f"{n} → {n}" for n in names), " ".join(names))
 
-        self.now += gp._CLEANUP_IDLE_SECONDS
+        self.now += gl._CLEANUP_IDLE_SECONDS
         api = FakeApi()
         with fake_http(api):
             for timer in self.timers.pending():
@@ -2238,7 +2245,7 @@ class GigaChatClientOneRequestAtATimeTest(unittest.TestCase):
         token = _current_screen.set(stale)
         cleanup_api = FakeApi(chat_contents=["2"])
         try:
-            p._clock = lambda: 1000.0 + gp._CLEANUP_IDLE_SECONDS
+            p._clock = lambda: 1000.0 + gl._CLEANUP_IDLE_SECONDS
             with fake_http(cleanup_api):
                 timers.fire()
         finally:

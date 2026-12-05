@@ -131,7 +131,7 @@ from providers import (
 )
 from providers.translation_cache import TranslationCache, PROVIDER_TIERS, normalize, reads_cache
 from providers.glossary_store import GlossaryStore
-from providers.gigachat_plus_translate import name_and_gender
+from providers.glossary_translate import name_and_gender
 from providers import readiness
 from providers.key_entry_server import KeyEntryServer, detect_local_ip
 # Значения по умолчанию — из общего с фронтендом settings_defaults.json.
