@@ -399,12 +399,6 @@ class ProviderManager:
             raise RuntimeError(f"Method {method} has no glossary")
         return provider
 
-    def _gigachat_plus(self) -> GigaChatPlusTranslateProvider:
-        provider = self.get_translation_provider(ProviderType.GIGACHAT_PLUS)
-        if not isinstance(provider, GigaChatPlusTranslateProvider):
-            raise RuntimeError("GigaChat+ provider is not available")
-        return provider
-
     def set_gemini_model(self, model: str) -> None:
         """Update the Gemini model. Recreates the provider on next use if model changed."""
         if self._gemini_model != model:

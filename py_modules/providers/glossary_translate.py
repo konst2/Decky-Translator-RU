@@ -769,7 +769,7 @@ class GlossaryChatTranslateProvider(ChatTranslateProvider):
             if game == self._game and game_id == self._game_id:
                 return
             logger.info(
-                f"Glossary game changed, glossary switched ({len(self._glossary)} entries unloaded)"
+                f"{self.name} glossary game changed, glossary switched ({len(self._glossary)} entries unloaded)"
             )
             self._game = game
             self._game_id = game_id
@@ -845,7 +845,7 @@ class GlossaryChatTranslateProvider(ChatTranslateProvider):
                 # new terms are dropped so as not to mix with the edit.
                 self._glossary_epoch += 1
         if deleted:
-            logger.info(f"Glossary entry deleted by the user, game {game_id}")
+            logger.info(f"{self.name} glossary entry deleted by the user, game {game_id}")
         return deleted
 
     def reset_glossary(self, game_id: str, source_lang: str, target_lang: str) -> bool:
@@ -868,7 +868,7 @@ class GlossaryChatTranslateProvider(ChatTranslateProvider):
                 self._reset_cleanup_state()
                 self._glossary_epoch += 1
         if deleted:
-            logger.info(f"Glossary reset by the user, game {game_id}")
+            logger.info(f"{self.name} glossary reset by the user, game {game_id}")
         return deleted
 
     def glossary_view(
@@ -945,7 +945,7 @@ class GlossaryChatTranslateProvider(ChatTranslateProvider):
                 # A request in flight was built with the old glossary; its
                 # new terms are dropped so as not to mix with the edit.
                 self._glossary_epoch += 1
-        logger.info(f"Glossary entry rejected by the user: {entry.term}, game {game_id}")
+        logger.info(f"{self.name} glossary entry rejected by the user: {entry.term}, game {game_id}")
         return True
 
     def allow_rejected_term(
@@ -962,7 +962,7 @@ class GlossaryChatTranslateProvider(ChatTranslateProvider):
             if self._is_current_glossary(key):
                 allowed = (self._rejected.pop(match_key, None) is not None) or allowed
         if allowed:
-            logger.info(f"Glossary rejected term allowed again by the user, game {game_id}")
+            logger.info(f"{self.name} glossary rejected term allowed again by the user, game {game_id}")
         return allowed
 
     def _find_entry(self, key: GlossaryKey, match_key: str, current: bool) -> Optional[GlossaryEntry]:
@@ -1074,12 +1074,12 @@ class GlossaryChatTranslateProvider(ChatTranslateProvider):
                 )
                 return [_strip_gender_mark(line) for line in parsed]
             logger.warning(
-                f"Glossary answer did not match {len(texts)} numbered lines "
+                f"{self.name} glossary answer did not match {len(texts)} numbered lines "
                 "or had text after them without a separator, retrying without context"
             )
         else:
             logger.warning(
-                f"Glossary answer finished with '{answer.finish_reason}', "
+                f"{self.name} glossary answer finished with '{answer.finish_reason}', "
                 "retrying without context"
             )
         return super()._translate_request(texts, source_lang, target_lang)
@@ -1202,7 +1202,7 @@ class GlossaryChatTranslateProvider(ChatTranslateProvider):
         if pair == self._glossary_pair and variant == self._loaded_variant:
             return
         if self._glossary:
-            logger.info("Glossary language pair or method variant changed, glossary switched")
+            logger.info(f"{self.name} glossary language pair or method variant changed, glossary switched")
         self._glossary.clear()
         self._rejected.clear()
         self._form_candidates.clear()
@@ -1249,7 +1249,7 @@ class GlossaryChatTranslateProvider(ChatTranslateProvider):
             # The glossary is a bonus: translate without it rather than fail.
             # Not saving protects the stored glossary (see __init__).
             logger.warning(
-                f"Glossary not loaded, translating with an empty one "
+                f"{self.name} glossary not loaded, translating with an empty one "
                 f"and not saving it until the game or language pair changes: {e}"
             )
             self._glossary_load_failed = True
@@ -1267,7 +1267,7 @@ class GlossaryChatTranslateProvider(ChatTranslateProvider):
         self._evict_overflow()
         self._cleanup_after_load = bool(self._glossary)
         if entries:
-            logger.info(f"Glossary loaded: {len(self._glossary)} entries")
+            logger.info(f"{self.name} glossary loaded: {len(self._glossary)} entries")
 
     def _save_glossary(self) -> None:
         """
@@ -1284,7 +1284,7 @@ class GlossaryChatTranslateProvider(ChatTranslateProvider):
         try:
             self._glossary_store.replace_entries(key, self._game, list(self._glossary.values()))
         except sqlite3.Error as e:
-            logger.warning(f"Glossary not saved: {e}")
+            logger.warning(f"{self.name} glossary not saved: {e}")
 
     def _touch_used_entries(self, texts: List[str]) -> bool:
         """
@@ -1323,10 +1323,10 @@ class GlossaryChatTranslateProvider(ChatTranslateProvider):
             return
         with self._glossary_lock:
             if epoch != self._glossary_epoch:
-                logger.info("Glossary was reset during the request, new terms dropped")
+                logger.info(f"{self.name} glossary was reset during the request, new terms dropped")
                 return
             if self._glossary_variant() != self._loaded_variant:
-                logger.info("Glossary method variant changed during the request, new terms dropped")
+                logger.info(f"{self.name} glossary method variant changed during the request, new terms dropped")
                 return
             added = 0
             # Existing entries whose gender or form was fixed.
@@ -1369,17 +1369,17 @@ class GlossaryChatTranslateProvider(ChatTranslateProvider):
                 if key is not None and self._consider_speech(key, note, speech_voted):
                     updated += 1
             if rejected:
-                logger.info(f"Glossary: rejected terms not added: {', '.join(rejected)}")
+                logger.info(f"{self.name} glossary: rejected terms not added: {', '.join(rejected)}")
             if dropped:
                 logger.info(
-                    f"Glossary: answer proposed more than "
+                    f"{self.name} glossary: answer proposed more than "
                     f"{_MAX_NEW_ENTRIES_PER_ANSWER} new entries, dropped: {', '.join(dropped)}"
                 )
             self._evict_overflow()
             self._new_since_cleanup += added
             if added or updated:
                 logger.info(
-                    f"Glossary: +{added}, fixed {updated}, "
+                    f"{self.name} glossary: +{added}, fixed {updated}, "
                     f"{len(self._glossary)} entries"
                 )
                 self._save_glossary()
@@ -1454,7 +1454,7 @@ class GlossaryChatTranslateProvider(ChatTranslateProvider):
         voted.add(key)
         entry = self._glossary[key]
         if not entry.speech:
-            logger.info(f"Glossary: speech of {entry.term} set: {note}")
+            logger.info(f"{self.name} glossary: speech of {entry.term} set: {note}")
             self._glossary[key] = replace(entry, speech=note)
             return True
         if note.casefold() == entry.speech.casefold():
@@ -1472,12 +1472,12 @@ class GlossaryChatTranslateProvider(ChatTranslateProvider):
         if screens < _SPEECH_CHANGE_SCREENS:
             self._speech_candidates[key] = (note, screens)
             logger.info(
-                f"Glossary: speech of {entry.term} differs: {note} "
+                f"{self.name} glossary: speech of {entry.term} differs: {note} "
                 f"({screens} of {_SPEECH_CHANGE_SCREENS})"
             )
             return False
         self._speech_candidates.pop(key, None)
-        logger.info(f"Glossary: speech of {entry.term} changed {entry.speech} -> {note}")
+        logger.info(f"{self.name} glossary: speech of {entry.term} changed {entry.speech} -> {note}")
         self._glossary[key] = replace(entry, speech=note)
         return True
 
@@ -1509,7 +1509,7 @@ class GlossaryChatTranslateProvider(ChatTranslateProvider):
         if not _is_ending_change(old_name, new_name):
             if marked:
                 logger.info(
-                    f"Glossary: form fix of {existing.term} rejected, "
+                    f"{self.name} glossary: form fix of {existing.term} rejected, "
                     f"not just an ending: {old_name} -> {new_name}"
                 )
             return False
@@ -1522,14 +1522,14 @@ class GlossaryChatTranslateProvider(ChatTranslateProvider):
             if votes < _FORM_FIX_VOTES:
                 self._form_candidates[key] = (new_name, votes)
                 logger.info(
-                    f"Glossary: form of {existing.term} proposed {old_name} -> {new_name} "
+                    f"{self.name} glossary: form of {existing.term} proposed {old_name} -> {new_name} "
                     f"({votes} of {_FORM_FIX_VOTES})"
                 )
                 return False
         self._form_candidates.pop(key, None)
         gender = new_gender or old_gender
         fixed = f"{new_name} {gender}" if gender else new_name
-        logger.info(f"Glossary: form of {existing.term} fixed {old_name} -> {new_name}")
+        logger.info(f"{self.name} glossary: form of {existing.term} fixed {old_name} -> {new_name}")
         self._glossary[key] = replace(existing, translation=fixed)
         return True
 
@@ -1555,7 +1555,7 @@ class GlossaryChatTranslateProvider(ChatTranslateProvider):
         if old_name.casefold() != new_name.casefold():
             return False
         if old_gender:
-            logger.info(f"Glossary: gender of {existing.term} changed {old_gender} -> {new_gender}")
+            logger.info(f"{self.name} glossary: gender of {existing.term} changed {old_gender} -> {new_gender}")
         self._glossary[key] = replace(existing, translation=f"{old_name} {new_gender}")
         return True
 
@@ -1656,7 +1656,7 @@ class GlossaryChatTranslateProvider(ChatTranslateProvider):
         try:
             self._clean_glossary(snapshot, game, epoch, kind)
         except Exception as e:  # noqa: BLE001 — any failure only skips this cleanup
-            logger.warning(f"Glossary cleanup ({kind}) failed: {type(e).__name__}: {e}")
+            logger.warning(f"{self.name} glossary cleanup ({kind}) failed: {type(e).__name__}: {e}")
         finally:
             with self._glossary_lock:
                 self._cleanup_running = False
@@ -1682,7 +1682,7 @@ class GlossaryChatTranslateProvider(ChatTranslateProvider):
 
     def _clean_glossary(self, snapshot: List[GlossaryEntry], game: str, epoch: int, kind: str) -> None:
         """Ask the model which entries are junk of this kind and reject them."""
-        logger.info(f"Glossary cleanup ({kind}): checking {len(snapshot)} entries")
+        logger.info(f"{self.name} glossary cleanup ({kind}): checking {len(snapshot)} entries")
         # Not a screen: a newer screen must not drop this request as stale.
         # Set explicitly, because a thread may inherit the context it was
         # started from (an option of newer Python), and the timer is started
@@ -1693,25 +1693,25 @@ class GlossaryChatTranslateProvider(ChatTranslateProvider):
         finally:
             _current_screen.reset(screen_token)
         if not answer.usable:
-            logger.warning(f"Glossary cleanup ({kind}): answer finished with '{answer.finish_reason}'")
+            logger.warning(f"{self.name} glossary cleanup ({kind}): answer finished with '{answer.finish_reason}'")
             return
         numbers = _parse_cleanup_answer(answer.content, len(snapshot))
         if numbers is None:
-            logger.warning(f"Glossary cleanup ({kind}): answer not understood: {answer.content[:200]!r}")
+            logger.warning(f"{self.name} glossary cleanup ({kind}): answer not understood: {answer.content[:200]!r}")
             return
         if len(numbers) > len(snapshot) * _CLEANUP_MAX_DELETE_SHARE:
             logger.warning(
-                f"Glossary cleanup ({kind}): answer names {len(numbers)} of {len(snapshot)} entries, "
+                f"{self.name} glossary cleanup ({kind}): answer names {len(numbers)} of {len(snapshot)} entries, "
                 "not trusted"
             )
             return
         named = [snapshot[number - 1] for number in numbers]
         protected = [entry.term for entry in named if _is_protected_from_cleanup(entry)]
         if protected:
-            logger.info(f"Glossary cleanup ({kind}): kept characters: {', '.join(protected)}")
+            logger.info(f"{self.name} glossary cleanup ({kind}): kept characters: {', '.join(protected)}")
         labels = [entry for entry in named if not _is_protected_from_cleanup(entry)]
         if not labels:
-            logger.info(f"Glossary cleanup ({kind}): nothing found")
+            logger.info(f"{self.name} glossary cleanup ({kind}): nothing found")
             return
         self._reject_by_cleanup(labels, epoch, kind)
 
@@ -1749,11 +1749,11 @@ class GlossaryChatTranslateProvider(ChatTranslateProvider):
         """
         with self._glossary_lock:
             if epoch != self._glossary_epoch:
-                logger.info(f"Glossary cleanup ({kind}): glossary changed during the request, result dropped")
+                logger.info(f"{self.name} glossary cleanup ({kind}): glossary changed during the request, result dropped")
                 return
             if self._glossary_variant() != self._loaded_variant:
                 logger.info(
-                    f"Glossary cleanup ({kind}): method variant changed during the request, result dropped"
+                    f"{self.name} glossary cleanup ({kind}): method variant changed during the request, result dropped"
                 )
                 return
             now = int(time.time())
@@ -1774,6 +1774,6 @@ class GlossaryChatTranslateProvider(ChatTranslateProvider):
                 self._speech_candidates.pop(item.match_key, None)
                 self._rejected[item.match_key] = item
         logger.info(
-            f"Glossary cleanup ({kind}): rejected {len(rejected)}: "
+            f"{self.name} glossary cleanup ({kind}): rejected {len(rejected)}: "
             f"{', '.join(item.term for item in rejected)}"
         )
