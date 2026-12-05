@@ -622,6 +622,7 @@ export class GameTranslatorLogic {
             gigachat: "GigaChat",
             gigachat_plus: "GigaChat+",
             openai_compatible: "OpenAI-совместимый",
+            openai_plus: "OpenAI+",
         };
         return labels[this.translationProvider] || this.translationProvider;
     }
@@ -769,7 +770,10 @@ export class GameTranslatorLogic {
 
         // The key is optional here (Ollama, LM Studio); the address and the
         // model are not: without them there is nowhere to send the request.
-        if (this.translationProvider === 'openai_compatible') {
+        // Both OpenAI methods share these settings.
+        const usesOpenAiSettings = this.translationProvider === 'openai_compatible'
+            || this.translationProvider === 'openai_plus';
+        if (usesOpenAiSettings) {
             const detail = "Откройте настройки метода на вкладке «Перевод»";
             if (!this.hasOpenAiBaseUrl && !this.hasOpenAiModel) {
                 return { missing: true, message: "Укажите адрес сервера и название модели", detail };

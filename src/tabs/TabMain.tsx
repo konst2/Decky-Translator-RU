@@ -373,6 +373,7 @@ export const TabMain: VFC<TabMainProps> = ({ logic, overlayVisible, providerStat
                                              settings.translationProvider === 'gigachat' ? 'GigaChat' :
                                              settings.translationProvider === 'gigachat_plus' ? 'GigaChat+' :
                                              settings.translationProvider === 'openai_compatible' ? 'OpenAI-совместимый' :
+                                             settings.translationProvider === 'openai_plus' ? 'OpenAI+' :
                                              settings.translationProvider === 'mymemory' ? 'MyMemory' : 'Google Translate'}
                                         </span>
                                         <DataFlowIcon flow={TRANSLATION_DATA_FLOW[settings.translationProvider]} />
@@ -416,7 +417,7 @@ export const TabMain: VFC<TabMainProps> = ({ logic, overlayVisible, providerStat
                                             <ReachabilityRow result={webReachability?.translation} expectedProvider={settings.translationProvider} />
                                         </>
                                     )}
-                                    {settings.ocrProvider !== 'gemini_vision' && settings.translationProvider === 'openai_compatible' && (
+                                    {settings.ocrProvider !== 'gemini_vision' && (settings.translationProvider === 'openai_compatible' || settings.translationProvider === 'openai_plus') && (
                                         <>
                                             <div style={{ color: '#666', fontSize: '10px' }}>
                                                 Сервер: {settings.openaiBaseUrl || 'адрес не указан'}
