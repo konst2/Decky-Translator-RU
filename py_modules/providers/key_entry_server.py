@@ -90,6 +90,14 @@ METHOD_FIELDS: Dict[str, List[Field]] = {
         Field("openai_model", "Название модели, например deepseek-flash"),
         Field("openai_api_key", "API-ключ (для Ollama и LM Studio не нужен)"),
     ],
+    # OpenAI+ shares the three settings with the plain method, but is a
+    # separate user-visible method: its own entry keeps the phone page title
+    # and the logo test honest.
+    "openai_plus": [
+        Field("openai_base_url", "Адрес сервера, например https://api.deepseek.com/v1"),
+        Field("openai_model", "Название модели, например deepseek-flash"),
+        Field("openai_api_key", "API-ключ (для Ollama и LM Studio не нужен)"),
+    ],
 }
 
 # Методы, у которых значения с телефона не сохраняются сразу: страница
@@ -97,7 +105,7 @@ METHOD_FIELDS: Dict[str, List[Field]] = {
 # «Сохранить». Так адрес сервера, подменённый в той же сети, пока окно
 # открыто, не начнёт действовать сам по себе: человек увидит его в поле и
 # подтвердит. Для ключей остальных методов сохраняется сразу, как раньше.
-DEFER_SAVE_METHODS = {"openai"}
+DEFER_SAVE_METHODS = {"openai", "openai_plus"}
 
 # Логотипы методов — те же картинки, что в списках методов на Деке. Сборка
 # фронтенда кладёт их в dist/assets/ с хешем в имени
@@ -110,6 +118,7 @@ METHOD_LOGOS: Dict[str, str] = {
     "gigachat": "gigachat-logo",
     "mymemory": "mymemory-logo",
     "openai": "openai-logo",
+    "openai_plus": "openai-logo",
 }
 
 # dist/assets плагина: этот файл лежит в <плагин>/py_modules/providers/.
@@ -122,6 +131,7 @@ METHOD_TITLES: Dict[str, str] = {
     "gigachat": "GigaChat",
     "mymemory": "MyMemory",
     "openai": "OpenAI-совместимый",
+    "openai_plus": "OpenAI+",
 }
 
 # Сохраняет одно поле и возвращает значение в том виде, в каком оно

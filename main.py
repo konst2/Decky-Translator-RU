@@ -129,7 +129,13 @@ from providers import (
     ProviderManager, TextRegion, NetworkError, ApiKeyError, RateLimitError,
     TranslationSupersededError, TranslationUnavailableError,
 )
-from providers.translation_cache import TranslationCache, PROVIDER_TIERS, normalize, reads_cache
+from providers.translation_cache import (
+    TranslationCache,
+    CONTEXT_TIER,
+    PROVIDER_TIERS,
+    normalize,
+    reads_cache,
+)
 from providers.glossary_store import GlossaryStore
 from providers.glossary_translate import name_and_gender
 from providers import readiness
@@ -1248,11 +1254,11 @@ class Plugin:
     _provider_manager: ProviderManager = None
     _use_free_providers: bool = True  # Default to free providers (no API key needed)
     _ocr_provider: str = DEFAULTS["ocr_provider"]  # "rapidocr" (RapidOCR), "ocrspace" (OCR.space), or "googlecloud" (Google Cloud)
-    _translation_provider: str = DEFAULTS["translation_provider"]  # "mymemory", "freegoogle", "googlecloud", "yandex", "gigachat", "gigachat_plus", "openai_compatible", "ct2" or "opusmt"
+    _translation_provider: str = DEFAULTS["translation_provider"]  # "mymemory", "freegoogle", "googlecloud", "yandex", "gigachat", "gigachat_plus", "openai_compatible", "openai_plus", "ct2" or "opusmt"
 
     # Translation cache
     _translation_cache: TranslationCache = None
-    # Glossaries of context-aware AI methods (currently GigaChat+), saved
+    # Glossaries of context-aware AI methods (GigaChat+ and OpenAI+), saved
     # between restarts; None = memory only.
     _glossary_store: GlossaryStore = None
     _translation_cache_enabled: bool = DEFAULTS["translation_cache_enabled"]
@@ -1862,8 +1868,9 @@ class Plugin:
         try:
             _processing_lock = True
 
-            # GigaChat+ needs the game: the name goes into the prompt, the
-            # appid is the key of the saved glossary. Taken here because the
+            # Context-aware methods (GigaChat+, OpenAI+) need the game: the
+            # name goes into the prompt, the appid is the key of the saved
+            # glossary. Taken here because the
             # frontend already sends them with every screenshot; the raw name,
             # before it is sanitized for the file name below. With no game
             # running the frontend sends "". "0", "null", "undefined" are a
@@ -2575,7 +2582,7 @@ class Plugin:
             cache_on = self._translation_cache_enabled and self._translation_cache is not None
             provider_tier = PROVIDER_TIERS.get(self._translation_provider, 0)
 
-            # Context-aware methods (GigaChat+) translate the whole screen
+            # Context-aware methods (GigaChat+, OpenAI+) translate the whole screen
             # every time: see reads_cache. They still write to the cache.
             cached = {}
             if cache_on and reads_cache(provider_tier) and texts_to_translate:
@@ -2732,13 +2739,19 @@ class Plugin:
             logger.error(f"Error deleting translation cache entry: {e}")
             return {"success": False, "error": str(e)}
 
-    # -- glossary form of context-aware AI methods (currently GigaChat+) --
+    # -- glossary form of context-aware AI methods (GigaChat+ and OpenAI+) --
     #
-    # The frontend sends the running game's appid and the language pair from
-    # the settings: the form shows the glossary of the game on screen even
-    # before its first translation.
+    # The frontend sends the method, the running game's appid and the
+    # language pair from the settings: the form shows the glossary of the
+    # game on screen even before its first translation.
 
-    async def get_glossary(self, game_id: str = "", source_lang: str = "", target_lang: str = ""):
+    async def get_glossary(
+        self,
+        game_id: str = "",
+        source_lang: str = "",
+        target_lang: str = "",
+        method: str = "gigachat_plus",
+    ):
         """
         The glossary for the window: its entries, its black list ("rejected",
         most recent first) and the capacity for the "35 of 60" counter.
@@ -2751,9 +2764,9 @@ class Plugin:
             # One snapshot: read apart, a cleanup in between could show a
             # term both in the glossary and among the rejected ones.
             entries, rejected = await asyncio.to_thread(
-                manager.get_glossary_view, game_id, source_lang, target_lang
+                manager.get_glossary_view, game_id, source_lang, target_lang, method
             )
-            capacity, nearly_full_above = manager.get_glossary_capacity()
+            capacity, nearly_full_above = manager.get_glossary_capacity(method)
             return {
                 "success": True,
                 "entries": [self._glossary_entry_view(e) for e in entries],
@@ -2793,14 +2806,19 @@ class Plugin:
         }
 
     async def delete_glossary_entry(
-        self, game_id: str = "", source_lang: str = "", target_lang: str = "", match_key: str = ""
+        self,
+        game_id: str = "",
+        source_lang: str = "",
+        target_lang: str = "",
+        match_key: str = "",
+        method: str = "gigachat_plus",
     ):
         try:
             if not self._provider_manager:
                 return {"success": False}
             deleted = await asyncio.to_thread(
                 self._provider_manager.delete_glossary_entry,
-                game_id, source_lang, target_lang, match_key,
+                game_id, source_lang, target_lang, match_key, method,
             )
             cache_cleared = await self._clear_glossary_tier_cache() if deleted else 0
             return {"success": True, "deleted": deleted, "cacheCleared": cache_cleared}
@@ -2809,7 +2827,12 @@ class Plugin:
             return {"success": False, "error": str(e)}
 
     async def forbid_glossary_entry(
-        self, game_id: str = "", source_lang: str = "", target_lang: str = "", match_key: str = ""
+        self,
+        game_id: str = "",
+        source_lang: str = "",
+        target_lang: str = "",
+        match_key: str = "",
+        method: str = "gigachat_plus",
     ):
         """Delete an entry and put its term on the black list: the model will not add it back."""
         try:
@@ -2817,7 +2840,7 @@ class Plugin:
                 return {"success": False}
             forbidden = await asyncio.to_thread(
                 self._provider_manager.forbid_glossary_entry,
-                game_id, source_lang, target_lang, match_key,
+                game_id, source_lang, target_lang, match_key, method,
             )
             # The entry is gone from the glossary, as with a plain delete.
             cache_cleared = await self._clear_glossary_tier_cache() if forbidden else 0
@@ -2827,7 +2850,12 @@ class Plugin:
             return {"success": False, "error": str(e)}
 
     async def allow_rejected_term(
-        self, game_id: str = "", source_lang: str = "", target_lang: str = "", match_key: str = ""
+        self,
+        game_id: str = "",
+        source_lang: str = "",
+        target_lang: str = "",
+        match_key: str = "",
+        method: str = "gigachat_plus",
     ):
         """
         Take a term off the black list. The translation cache is not touched:
@@ -2839,19 +2867,26 @@ class Plugin:
                 return {"success": False}
             allowed = await asyncio.to_thread(
                 self._provider_manager.allow_rejected_term,
-                game_id, source_lang, target_lang, match_key,
+                game_id, source_lang, target_lang, match_key, method,
             )
             return {"success": True, "allowed": allowed}
         except Exception as e:
             logger.error(f"Error allowing rejected term: {e}")
             return {"success": False, "error": str(e)}
 
-    async def reset_glossary(self, game_id: str = "", source_lang: str = "", target_lang: str = ""):
+    async def reset_glossary(
+        self,
+        game_id: str = "",
+        source_lang: str = "",
+        target_lang: str = "",
+        method: str = "gigachat_plus",
+    ):
         try:
             if not self._provider_manager:
                 return {"success": False}
             deleted = await asyncio.to_thread(
-                self._provider_manager.reset_glossary, game_id, source_lang, target_lang
+                self._provider_manager.reset_glossary,
+                game_id, source_lang, target_lang, method,
             )
             cache_cleared = await self._clear_glossary_tier_cache() if deleted else 0
             return {"success": True, "deleted": deleted, "cacheCleared": cache_cleared}
@@ -2863,18 +2898,16 @@ class Plugin:
         """
         Drop cached translations made with a glossary.
 
-        Glossary methods have the top cache tier; currently that is the
-        GigaChat+ tier. A new glossary method must get a tier at least as
-        high, or its stale lines would survive this cleanup.
-
-        Otherwise lines with the deleted wrong name would keep coming from
-        the cache. Done even when caching is switched off: the old entries
-        are still in the file and would be used once it is switched on.
+        Every glossary method has the top cache tier (CONTEXT_TIER), so one
+        cleanup drops the stale lines of all of them. Otherwise lines with
+        the deleted wrong name would keep coming from the cache. Done even
+        when caching is switched off: the old entries are still in the file
+        and would be used once it is switched on.
         """
         if not self._translation_cache:
             return 0
         removed = await asyncio.to_thread(
-            self._translation_cache.delete_from_tier, PROVIDER_TIERS["gigachat_plus"]
+            self._translation_cache.delete_from_tier, CONTEXT_TIER
         )
         logger.info(f"Glossary changed by the user, {removed} cached translations dropped")
         return removed

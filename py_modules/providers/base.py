@@ -85,6 +85,7 @@ class ProviderType(Enum):
     GIGACHAT = "gigachat"       # GigaChat (Sber LLM; requires an Authorization Key)
     GIGACHAT_PLUS = "gigachat_plus"  # GigaChat with game name and a running glossary
     OPENAI_COMPATIBLE = "openai_compatible"  # Any OpenAI-compatible chat API (DeepSeek, OpenRouter, Ollama)
+    OPENAI_PLUS = "openai_plus"  # OpenAI-compatible with the game name and a glossary
 
 
 @dataclass

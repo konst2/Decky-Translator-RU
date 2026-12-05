@@ -715,6 +715,11 @@ class GlossaryChatTranslateProvider(ChatTranslateProvider):
         # set_game comes from the event loop, translations from a worker
         # thread.
         self._glossary_lock = threading.Lock()
+        # One request at a time: the cleanup runs in its own thread and must
+        # not overlap a translation. GigaChat's client serializes requests
+        # too, but OpenAI-compatible servers do not, so the shared base does
+        # it for every glossary method.
+        self._chat_lock = threading.Lock()
         # Bumped on every reset. A request snapshots it before going to the
         # network; if the game or the language pair changed meanwhile, the
         # answer's terms belong to the old glossary and are dropped.
@@ -1004,6 +1009,11 @@ class GlossaryChatTranslateProvider(ChatTranslateProvider):
             return self._translate_with_context(texts, source_lang, target_lang)
         finally:
             self._translation_finished()
+
+    def _chat(self, messages: List[dict]):
+        """One request at a time: cleanup and translation must not overlap."""
+        with self._chat_lock:
+            return super()._chat(messages)
 
     def _translate_with_context(
         self, texts: List[str], source_lang: str, target_lang: str

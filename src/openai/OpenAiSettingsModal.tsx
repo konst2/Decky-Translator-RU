@@ -12,7 +12,12 @@
 
 import { ModalRoot, DialogButton, TextField, Focusable } from "@decky/ui";
 import { ReactNode, VFC, useRef, useState } from "react";
-import { RemoteKeyEntry, ReceivedValues, takeReceivedValues } from "../tabs/RemoteKeyEntry";
+import {
+    KeyEntryMethod,
+    RemoteKeyEntry,
+    ReceivedValues,
+    takeReceivedValues,
+} from "../tabs/RemoteKeyEntry";
 
 export type OpenAiSettings = {
     baseUrl: string;
@@ -29,8 +34,9 @@ const FieldHint: VFC<{ children: ReactNode }> = ({ children }) => (
 export const OpenAiSettingsModal: VFC<{
     current: OpenAiSettings;
     onSave: (values: OpenAiSettings) => Promise<boolean>;
+    keyEntryMethod?: KeyEntryMethod;
     closeModal?: () => void;
-}> = ({ current, onSave, closeModal }) => {
+}> = ({ current, onSave, keyEntryMethod = "openai", closeModal }) => {
     const [baseUrl, setBaseUrlState] = useState(current.baseUrl);
     const [model, setModelState] = useState(current.model);
     const [apiKey, setApiKeyState] = useState(current.apiKey);
@@ -82,7 +88,7 @@ export const OpenAiSettingsModal: VFC<{
         // Values posted just before the click may not have been polled yet.
         let received: ReceivedValues = {};
         try {
-            received = await takeReceivedValues("openai");
+            received = await takeReceivedValues(keyEntryMethod);
         } catch {
             // Backend unreachable: save what is in the fields.
         }
@@ -164,7 +170,7 @@ export const OpenAiSettingsModal: VFC<{
                         {error}
                     </div>
                 )}
-                <RemoteKeyEntry method="openai" onReceived={handleReceived} />
+                <RemoteKeyEntry method={keyEntryMethod} onReceived={handleReceived} />
                 <Focusable
                     style={{ display: "flex", gap: "10px", marginTop: "20px", justifyContent: "flex-end" }}
                 >

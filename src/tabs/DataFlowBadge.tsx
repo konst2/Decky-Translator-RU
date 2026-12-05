@@ -32,6 +32,7 @@ export const TRANSLATION_DATA_FLOW: Record<Settings["translationProvider"], Data
     gigachat: "text",
     gigachat_plus: "text",
     openai_compatible: "text",
+    openai_plus: "text",
     mymemory: "text",
 };
 

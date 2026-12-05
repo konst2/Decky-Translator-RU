@@ -22,13 +22,14 @@ PROVIDER_TIERS = {
     # Any OpenAI-compatible LLM service: same tier as the other LLM methods.
     # Without a glossary it reads the cache like GigaChat does.
     "openai_compatible": 3,
-    # GigaChat with game name and glossary: the most consistent method.
+    # Methods with game name and glossary: the most consistent ones.
     # Tier 4 (CONTEXT_TIER) is the tier of context-aware AI methods: they do
     # not read the cache at all (reads_cache), only write to it, overwriting
     # lower-tier entries; tier-3 methods may reuse their entries. When the
     # user edits a glossary, every entry of tier >= 4 is dropped
-    # (delete_from_tier). A future glossary method belongs here too.
+    # (delete_from_tier).
     "gigachat_plus": 4,
+    "openai_plus": 4,
     "gemini_vision": 3,
 }
 

@@ -8,9 +8,9 @@
 // больше не добавит). Запрещённое — и то, что убрала автоматическая чистка словаря, —
 // показано отдельным разделом «Отбракованные», откуда термин можно вернуть.
 //
-// Пока такой метод один — GigaChat+ (пилот): RPC get_glossary / delete_glossary_entry /
-// forbid_glossary_entry / allow_rejected_term / reset_glossary на бэкенде ходят в его
-// провайдер. Само окно о методе не знает.
+// Таких методов два — GigaChat+ и OpenAI+. Окно получает метод при открытии и
+// передаёт его в RPC get_glossary / delete_glossary_entry / forbid_glossary_entry /
+// allow_rejected_term / reset_glossary: бэкенд выбирает по нему провайдер.
 
 import { showModal, ModalRoot, DialogButton, Focusable, Router } from "@decky/ui";
 import { VFC, ReactNode, useState, useEffect } from "react";
@@ -44,8 +44,12 @@ interface RejectedTermView {
 const genderLabel = (gender: Gender) =>
     gender === "м" ? "муж." : gender === "ж" ? "жен." : "";
 
-// Языки словаря: коды уходят на бэкенд, подписи показываются в окне.
+// Методы, у которых есть словарь. Бэкенд знает те же значения.
+export type GlossaryMethod = "gigachat_plus" | "openai_plus";
+
+// Метод и языки словаря: коды уходят на бэкенд, подписи показываются в окне.
 export interface GlossaryLanguages {
+    method: GlossaryMethod;
     sourceLang: string;
     targetLang: string;
     sourceLabel: string;
@@ -127,7 +131,7 @@ const GlossaryModal: VFC<GlossaryLanguages & {
     closeModal?: () => void;
     gameId: string;
     gameName: string;
-}> = ({ closeModal, gameId, gameName, sourceLang, targetLang, sourceLabel, targetLabel }) => {
+}> = ({ closeModal, gameId, gameName, method, sourceLang, targetLang, sourceLabel, targetLabel }) => {
     const [entries, setEntries] = useState<GlossaryEntryView[] | null>(null);
     const [rejected, setRejected] = useState<RejectedTermView[]>([]);
     // Ёмкость и порог «почти полон» приходят с бэкенда, а не задаются здесь числом:
@@ -146,7 +150,7 @@ const GlossaryModal: VFC<GlossaryLanguages & {
             setEntries([]);
             return;
         }
-        call<[string, string, string], any>('get_glossary', gameId, sourceLang, targetLang)
+        call<[string, string, string, string], any>('get_glossary', gameId, sourceLang, targetLang, method)
             .then((result) => {
                 if (result?.success) {
                     setEntries(result.entries || []);
@@ -164,7 +168,7 @@ const GlossaryModal: VFC<GlossaryLanguages & {
             });
     };
 
-    useEffect(loadGlossary, [gameId, sourceLang, targetLang]);
+    useEffect(loadGlossary, [gameId, method, sourceLang, targetLang]);
 
     // Бэкенд отдаёт записи по давности использования (так их вытесняет словарь),
     // а человеку проще найти имя по алфавиту. Отбракованные — как пришли: свежие
@@ -185,11 +189,11 @@ const GlossaryModal: VFC<GlossaryLanguages & {
     // doneField — поле ответа, которое говорит, что запись изменена
     // (deleted / forbidden / allowed); success означает лишь «ошибки не было».
     const callEdit = async (
-        method: string, action: string, matchKey: string, doneField: string
+        rpc: string, action: string, matchKey: string, doneField: string
     ): Promise<boolean> => {
         try {
-            const result = await call<[string, string, string, string], any>(
-                method, gameId, sourceLang, targetLang, matchKey
+            const result = await call<[string, string, string, string, string], any>(
+                rpc, gameId, sourceLang, targetLang, matchKey, method
             );
             if (!result?.success) {
                 showError(action, result?.error || "неизвестная ошибка");
@@ -241,8 +245,8 @@ const GlossaryModal: VFC<GlossaryLanguages & {
         }
         setConfirmReset(false);
         try {
-            const result = await call<[string, string, string], any>(
-                'reset_glossary', gameId, sourceLang, targetLang
+            const result = await call<[string, string, string, string], any>(
+                'reset_glossary', gameId, sourceLang, targetLang, method
             );
             if (!result?.success) {
                 showError("сбросить словарь", result?.error || "неизвестная ошибка");

@@ -30,6 +30,8 @@ from .gigachat_translate import GigaChatTranslateProvider
 from .gigachat_plus_translate import GigaChatPlusTranslateProvider
 from .openai_client import OpenAICompatibleClient
 from .openai_translate import OpenAICompatibleTranslateProvider
+from .openai_plus_translate import OpenAIPlusTranslateProvider
+from .glossary_translate import GlossaryChatTranslateProvider
 from .glossary_store import GlossaryEntry, GlossaryStore, RejectedTerm
 from .ocrspace import OCRSpaceProvider
 from .free_translate import FreeTranslateProvider
@@ -77,6 +79,7 @@ __all__ = [
     'GigaChatTranslateProvider',
     'GigaChatPlusTranslateProvider',
     'OpenAICompatibleTranslateProvider',
+    'OpenAIPlusTranslateProvider',
     'OCRSpaceProvider',
     'FreeTranslateProvider',
     'MyMemoryTranslateProvider',
@@ -130,7 +133,7 @@ class ProviderManager:
         self._gemini_model = DEFAULTS["gemini_model"]
         self._gemini_target_language = DEFAULTS["target_language"]
         self._ocr_provider_preference = DEFAULTS["ocr_provider"]  # "rapidocr", "ocrspace", "googlecloud", "gemini_vision", or "chromescreenai"
-        self._translation_provider_preference = DEFAULTS["translation_provider"]  # "mymemory", "freegoogle", "googlecloud", "yandex", "gigachat", "gigachat_plus", "openai_compatible", "ct2" or "opusmt"
+        self._translation_provider_preference = DEFAULTS["translation_provider"]  # "mymemory", "freegoogle", "googlecloud", "yandex", "gigachat", "gigachat_plus", "openai_compatible", "openai_plus", "ct2" or "opusmt"
         self._rapidocr_confidence = DEFAULTS["rapidocr_confidence"]  # RapidOCR confidence threshold (0.0-1.0)
         self._rapidocr_box_thresh = DEFAULTS["rapidocr_box_thresh"]  # RapidOCR box detection threshold (0.0-1.0)
         self._rapidocr_unclip_ratio = DEFAULTS["rapidocr_unclip_ratio"]  # RapidOCR box expansion ratio (1.0-3.0)
@@ -287,14 +290,14 @@ class ProviderManager:
         Such a method puts the name into the prompt and switches the glossary
         when the game changes; game_id (the Steam appid) is the key of the
         saved glossary. Stored here too, so a provider created later gets
-        them. Currently only GigaChat+ (the pilot) receives them; a new
-        method has to be added here.
+        them. Both glossary methods (GigaChat+ and OpenAI+) receive them.
         """
         self._current_game = game
         self._current_game_id = game_id
-        gigachat_plus = self._translation_providers.get(ProviderType.GIGACHAT_PLUS)
-        if gigachat_plus:
-            gigachat_plus.set_game(game, game_id)
+        for provider_type in (ProviderType.GIGACHAT_PLUS, ProviderType.OPENAI_PLUS):
+            provider = self._translation_providers.get(provider_type)
+            if provider:
+                provider.set_game(game, game_id)
 
     # -- glossary form of context-aware AI methods --
     #
@@ -304,48 +307,97 @@ class ProviderManager:
     # translation. The provider is created if needed (cheap: it shares the
     # client and opens no connections).
     #
-    # Currently routed to GigaChat+, the pilot and the only such method.
-    # With a second one, the form has to name the method (the store key
-    # already has it) and these calls choose the provider by it.
+    # The form names the method; the provider is created if needed (cheap:
+    # it shares its client and opens no connections). GigaChat+ stays the
+    # default so older callers keep working.
 
-    def get_glossary(self, game_id: str, source_lang: str, target_lang: str) -> List[GlossaryEntry]:
-        return self._gigachat_plus().glossary_for(game_id, source_lang, target_lang)
+    def get_glossary(
+        self,
+        game_id: str,
+        source_lang: str,
+        target_lang: str,
+        method: str = ProviderType.GIGACHAT_PLUS.value,
+    ) -> List[GlossaryEntry]:
+        return self._glossary_provider(method).glossary_for(game_id, source_lang, target_lang)
 
     def delete_glossary_entry(
-        self, game_id: str, source_lang: str, target_lang: str, match_key: str
+        self,
+        game_id: str,
+        source_lang: str,
+        target_lang: str,
+        match_key: str,
+        method: str = ProviderType.GIGACHAT_PLUS.value,
     ) -> bool:
-        return self._gigachat_plus().delete_glossary_entry(
+        return self._glossary_provider(method).delete_glossary_entry(
             game_id, source_lang, target_lang, match_key
         )
 
-    def reset_glossary(self, game_id: str, source_lang: str, target_lang: str) -> bool:
-        return self._gigachat_plus().reset_glossary(game_id, source_lang, target_lang)
+    def reset_glossary(
+        self,
+        game_id: str,
+        source_lang: str,
+        target_lang: str,
+        method: str = ProviderType.GIGACHAT_PLUS.value,
+    ) -> bool:
+        return self._glossary_provider(method).reset_glossary(game_id, source_lang, target_lang)
 
-    def get_glossary_capacity(self) -> Tuple[int, int]:
-        return self._gigachat_plus().glossary_capacity()
+    def get_glossary_capacity(
+        self, method: str = ProviderType.GIGACHAT_PLUS.value
+    ) -> Tuple[int, int]:
+        return self._glossary_provider(method).glossary_capacity()
 
-    def get_rejected_terms(self, game_id: str, source_lang: str, target_lang: str) -> List[RejectedTerm]:
-        return self._gigachat_plus().rejected_for(game_id, source_lang, target_lang)
+    def get_rejected_terms(
+        self,
+        game_id: str,
+        source_lang: str,
+        target_lang: str,
+        method: str = ProviderType.GIGACHAT_PLUS.value,
+    ) -> List[RejectedTerm]:
+        return self._glossary_provider(method).rejected_for(game_id, source_lang, target_lang)
 
     def get_glossary_view(
-        self, game_id: str, source_lang: str, target_lang: str
+        self,
+        game_id: str,
+        source_lang: str,
+        target_lang: str,
+        method: str = ProviderType.GIGACHAT_PLUS.value,
     ) -> Tuple[List[GlossaryEntry], List[RejectedTerm]]:
         """Entries and black list as one snapshot (see glossary_view)."""
-        return self._gigachat_plus().glossary_view(game_id, source_lang, target_lang)
+        return self._glossary_provider(method).glossary_view(game_id, source_lang, target_lang)
 
     def forbid_glossary_entry(
-        self, game_id: str, source_lang: str, target_lang: str, match_key: str
+        self,
+        game_id: str,
+        source_lang: str,
+        target_lang: str,
+        match_key: str,
+        method: str = ProviderType.GIGACHAT_PLUS.value,
     ) -> bool:
-        return self._gigachat_plus().forbid_glossary_entry(
+        return self._glossary_provider(method).forbid_glossary_entry(
             game_id, source_lang, target_lang, match_key
         )
 
     def allow_rejected_term(
-        self, game_id: str, source_lang: str, target_lang: str, match_key: str
+        self,
+        game_id: str,
+        source_lang: str,
+        target_lang: str,
+        match_key: str,
+        method: str = ProviderType.GIGACHAT_PLUS.value,
     ) -> bool:
-        return self._gigachat_plus().allow_rejected_term(
+        return self._glossary_provider(method).allow_rejected_term(
             game_id, source_lang, target_lang, match_key
         )
+
+    def _glossary_provider(self, method: str) -> GlossaryChatTranslateProvider:
+        try:
+            provider_type = ProviderType(method)
+        except ValueError:
+            raise RuntimeError(f"Unknown glossary method: {method}") from None
+        provider = self.get_translation_provider(provider_type)
+        if not isinstance(provider, GlossaryChatTranslateProvider):
+            raise RuntimeError(f"Method {method} has no glossary")
+        return provider
 
     def _gigachat_plus(self) -> GigaChatPlusTranslateProvider:
         provider = self.get_translation_provider(ProviderType.GIGACHAT_PLUS)
@@ -623,6 +675,8 @@ class ProviderManager:
                 provider_type = ProviderType.GIGACHAT_PLUS
             elif self._translation_provider_preference == "openai_compatible":
                 provider_type = ProviderType.OPENAI_COMPATIBLE
+            elif self._translation_provider_preference == "openai_plus":
+                provider_type = ProviderType.OPENAI_PLUS
             elif self._translation_provider_preference == "mymemory":
                 provider_type = ProviderType.MYMEMORY
             elif self._translation_provider_preference == "ct2":
@@ -659,6 +713,13 @@ class ProviderManager:
                 self._translation_providers[provider_type] = OpenAICompatibleTranslateProvider(
                     client=self._openai_client,
                 )
+            elif provider_type == ProviderType.OPENAI_PLUS:
+                provider = OpenAIPlusTranslateProvider(
+                    client=self._openai_client,
+                    glossary_store=self._glossary_store,
+                )
+                provider.set_game(self._current_game, self._current_game_id)
+                self._translation_providers[provider_type] = provider
             elif provider_type == ProviderType.MYMEMORY:
                 self._translation_providers[provider_type] = MyMemoryTranslateProvider(
                     email=self._mymemory_email
@@ -1070,11 +1131,13 @@ class ProviderManager:
         return self._rapidocr_downloader.delete()
 
     def shutdown(self):
-        # Before main.py closes the glossary store: a pending GigaChat+
-        # cleanup timer must not send a request or write after the unload.
-        gigachat_plus = self._translation_providers.get(ProviderType.GIGACHAT_PLUS)
-        if isinstance(gigachat_plus, GigaChatPlusTranslateProvider):
-            gigachat_plus.shutdown()
+        # Before main.py closes the glossary store: a pending cleanup timer
+        # of any glossary method must not send a request or write after the
+        # unload.
+        for provider_type in (ProviderType.GIGACHAT_PLUS, ProviderType.OPENAI_PLUS):
+            glossary_provider = self._translation_providers.get(provider_type)
+            if isinstance(glossary_provider, GlossaryChatTranslateProvider):
+                glossary_provider.shutdown()
         for provider_type in (ProviderType.CT2, ProviderType.OPUSMT):
             local = self._translation_providers.get(provider_type)
             if local and hasattr(local, 'shutdown'):

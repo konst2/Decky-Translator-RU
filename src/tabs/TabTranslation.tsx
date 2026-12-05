@@ -111,6 +111,7 @@ const cacheProviderLabel = (p: string) => ({
     gigachat: "GigaChat",
     gigachat_plus: "GigaChat+",
     openai_compatible: "OpenAI-совместимый",
+    openai_plus: "OpenAI+",
     gemini_vision: "Gemini Vision",
 } as Record<string, string>)[p] || p || "?";
 
@@ -1334,6 +1335,7 @@ export const TabTranslation: VFC<TabTranslationProps> = ({ scrollTarget, onScrol
                                         { label: <ProviderOptionLabel name="GigaChat" needs={keyNeeds(!!settings.gigachatApiKey)} />, data: "gigachat" },
                                         { label: <ProviderOptionLabel name="GigaChat+" needs={keyNeeds(!!settings.gigachatApiKey)} note="с контекстом" />, data: "gigachat_plus" },
                                         { label: <ProviderOptionLabel name="OpenAI-совместимый" needs={keyNeeds(!!settings.openaiBaseUrl && !!settings.openaiModel)} />, data: "openai_compatible" },
+                                        { label: <ProviderOptionLabel name="OpenAI+" needs={keyNeeds(!!settings.openaiBaseUrl && !!settings.openaiModel)} note="с контекстом" />, data: "openai_plus" },
                                         { label: <ProviderOptionLabel name="MyMemory" />, data: "mymemory" },
                                         { label: <ProviderOptionLabel name="Локально" needs={downloadNeeds(nllb)} />, data: "ct2" },
                                         { label: <ProviderOptionLabel name="Локально" variant="en→ru" needs={downloadNeeds(opusmt)} note="лёгкая" />, data: "opusmt" },
@@ -1437,7 +1439,7 @@ export const TabTranslation: VFC<TabTranslationProps> = ({ scrollTarget, onScrol
                                     </div>
                                 </DialogButton>
                             )}
-                            {settings.translationProvider === 'openai_compatible' && (
+                            {(settings.translationProvider === 'openai_compatible' || settings.translationProvider === 'openai_plus') && (
                                 <DialogButton
                                     onClick={() => {
                                         showModal(
@@ -1447,6 +1449,7 @@ export const TabTranslation: VFC<TabTranslationProps> = ({ scrollTarget, onScrol
                                                     model: settings.openaiModel,
                                                     apiKey: settings.openaiApiKey,
                                                 }}
+                                                keyEntryMethod={settings.translationProvider === 'openai_plus' ? 'openai_plus' : 'openai'}
                                                 onSave={async ({ baseUrl, model, apiKey }) => {
                                                     const savedBaseUrl = await updateSetting('openaiBaseUrl', baseUrl, 'Адрес сервера');
                                                     const savedModel = await updateSetting('openaiModel', model, 'Название модели');
@@ -1661,6 +1664,28 @@ export const TabTranslation: VFC<TabTranslationProps> = ({ scrollTarget, onScrol
                                     )}
                                 </>
                             )}
+                            {settings.ocrProvider !== 'gemini_vision' && settings.translationProvider === 'openai_plus' && (
+                                <>
+                                    <div style={{ display: "flex", alignItems: "center", gap: "8px", marginBottom: "8px" }}>
+                                        <img src={openaiLogo} alt="" style={{ height: "18px" }} />
+                                        <span style={{ fontWeight: "bold", color: "#dcdedf" }}>OpenAI+</span>
+                                    </div>
+                                    <ProviderRating quality={3} speed={2} />
+                                    <DataFlowBadge flow={TRANSLATION_DATA_FLOW.openai_plus} />
+                                    <div>- Перевод с контекстом: модель знает, какая это игра, и ведёт словарь имён и терминов</div>
+                                    <div>- Словарь сохраняется отдельно для каждой игры и пары языков и не пропадает после перезапуска</div>
+                                    <div>- Неудачную запись словаря можно удалить кнопкой «Словарь игры» ниже</div>
+                                    <div>- Те же адрес, модель и ключ, что у OpenAI-совместимого</div>
+                                    <div>- Скорость и качество зависят от модели; словарь добавляет около 2 000 символов к запросу</div>
+                                    <div>- Если модель не держит формат, перевод останется, но словарь может не пополниться</div>
+                                    {!settings.openaiBaseUrl && (
+                                        <div style={{ color: "#ff6b6b", marginTop: "4px" }}>Необходимо указать адрес сервера</div>
+                                    )}
+                                    {!settings.openaiModel && (
+                                        <div style={{ color: "#ff6b6b", marginTop: "4px" }}>Необходимо указать название модели</div>
+                                    )}
+                                </>
+                            )}
                             {settings.ocrProvider !== 'gemini_vision' && settings.translationProvider === 'ct2' && (
                                 <>
                                     <div style={{ display: "inline-flex", flexDirection: "column" }}>
@@ -1715,13 +1740,15 @@ export const TabTranslation: VFC<TabTranslationProps> = ({ scrollTarget, onScrol
                     </Field>
                 </PanelSectionRow>
 
-                {/* То же условие, что у описания GigaChat+ выше: с Gemini Vision
-                    переводит Gemini, и словарь GigaChat+ не используется. */}
-                {settings.ocrProvider !== 'gemini_vision' && settings.translationProvider === 'gigachat_plus' && (
+                {/* То же условие, что у описаний GigaChat+ и OpenAI+ выше: с
+                    Gemini Vision переводит Gemini, и их словари не используются. */}
+                {settings.ocrProvider !== 'gemini_vision' &&
+                    (settings.translationProvider === 'gigachat_plus' || settings.translationProvider === 'openai_plus') && (
                     <PanelSectionRow>
                         <ButtonItem
                             layout="below"
                             onClick={() => openGlossaryModal({
+                                method: settings.translationProvider === 'openai_plus' ? 'openai_plus' : 'gigachat_plus',
                                 sourceLang: settings.inputLanguage,
                                 targetLang: settings.targetLanguage,
                                 // Подписи готовит вкладка: список языков живёт здесь, а импорт

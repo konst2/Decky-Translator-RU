@@ -55,13 +55,15 @@ class ReadsCacheTest(unittest.TestCase):
     переводы, сделанные до исправлений словаря.
     """
 
-    def test_context_method_does_not_read_the_cache(self):
-        self.assertEqual(PROVIDER_TIERS["gigachat_plus"], CONTEXT_TIER)
-        self.assertFalse(reads_cache(PROVIDER_TIERS["gigachat_plus"]))
+    def test_context_methods_do_not_read_the_cache(self):
+        for provider in ("gigachat_plus", "openai_plus"):
+            with self.subTest(provider=provider):
+                self.assertEqual(PROVIDER_TIERS[provider], CONTEXT_TIER)
+                self.assertFalse(reads_cache(PROVIDER_TIERS[provider]))
 
     def test_other_methods_read_the_cache(self):
         for provider, tier in PROVIDER_TIERS.items():
-            if provider == "gigachat_plus":
+            if tier >= CONTEXT_TIER:
                 continue
             with self.subTest(provider=provider):
                 self.assertTrue(reads_cache(tier))

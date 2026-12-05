@@ -15,7 +15,7 @@ import { HiExclamationTriangle } from "react-icons/hi2";
 // each method: dialog field name → backend setting key. Must match
 // METHOD_FIELDS there. Kept here so the dialog knows which of its fields a
 // value received from the page belongs to.
-export type KeyEntryMethod = 'googlecloud' | 'gemini_vision' | 'yandex' | 'gigachat' | 'mymemory' | 'openai';
+export type KeyEntryMethod = 'googlecloud' | 'gemini_vision' | 'yandex' | 'gigachat' | 'mymemory' | 'openai' | 'openai_plus';
 const KEY_ENTRY_SETTINGS: Record<KeyEntryMethod, Record<string, string>> = {
     googlecloud: { key: 'google_api_key' },
     gemini_vision: { key: 'gemini_api_key' },
@@ -24,6 +24,13 @@ const KEY_ENTRY_SETTINGS: Record<KeyEntryMethod, Record<string, string>> = {
     mymemory: { key: 'mymemory_email' },
     // The page hands these over; the dialog saves them on "Сохранить".
     openai: {
+        baseUrl: 'openai_base_url',
+        model: 'openai_model',
+        key: 'openai_api_key',
+    },
+    // OpenAI+ shares the settings with the plain method; the separate entry
+    // lets the phone page show its own title and hands values to its dialog.
+    openai_plus: {
         baseUrl: 'openai_base_url',
         model: 'openai_model',
         key: 'openai_api_key',
