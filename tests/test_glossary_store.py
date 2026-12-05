@@ -10,7 +10,9 @@ import os
 import sqlite3
 import tempfile
 import unittest
+from unittest import mock
 
+from providers import glossary_store
 from providers.glossary_store import (
     REJECTED_BY_CLEANUP,
     REJECTED_BY_USER,
@@ -177,6 +179,73 @@ class GlossaryStoreTest(unittest.TestCase):
 
         self.store.replace_entries(BG3, "BG3", [karlach])
         self.assertEqual(self.store.load_entries(BG3), [karlach])
+
+    def make_database_without_variant(self):
+        """База до словарей по моделям: ключ словаря без variant, есть запись и запрет."""
+        self.store.close()
+        os.remove(self.db_path)
+        conn = sqlite3.connect(self.db_path)
+        conn.execute(
+            "CREATE TABLE glossaries (id INTEGER PRIMARY KEY AUTOINCREMENT, method TEXT NOT NULL, "
+            "game_id TEXT NOT NULL, game_name TEXT, source_lang TEXT NOT NULL, target_lang TEXT NOT NULL, "
+            "UNIQUE (method, game_id, source_lang, target_lang))"
+        )
+        conn.execute(
+            "CREATE TABLE glossary_entries (glossary_id INTEGER NOT NULL, match_key TEXT NOT NULL, "
+            "term TEXT NOT NULL, translation TEXT NOT NULL, last_used_at INTEGER, speech TEXT, "
+            "PRIMARY KEY (glossary_id, match_key))"
+        )
+        conn.execute(
+            "CREATE TABLE glossary_rejected (glossary_id INTEGER NOT NULL, match_key TEXT NOT NULL, "
+            "term TEXT NOT NULL, translation TEXT NOT NULL, rejected_at INTEGER NOT NULL, "
+            "reason TEXT NOT NULL, PRIMARY KEY (glossary_id, match_key))"
+        )
+        # Словарь 7 удалили раньше: счётчик AUTOINCREMENT помнит 7, хотя
+        # самый большой живой номер — 3.
+        conn.execute("INSERT INTO glossaries VALUES (7, 'gigachat_plus', '1', 'Old', 'en', 'ru')")
+        conn.execute("DELETE FROM glossaries WHERE id = 7")
+        conn.execute("INSERT INTO glossaries VALUES (3, 'gigachat_plus', '1086940', 'BG3', 'en', 'ru')")
+        conn.execute("INSERT INTO glossary_entries VALUES (3, 'gale', 'Gale', 'Гейл (м)', 5, NULL)")
+        conn.execute("INSERT INTO glossary_rejected VALUES (3, 'backlog', 'Backlog', 'Журнал', 9, 'cleanup')")
+        conn.commit()
+        conn.close()
+
+    def test_old_database_keeps_black_list_and_id_counter(self):
+        self.make_database_without_variant()
+
+        self.store = GlossaryStore(self.db_path)
+
+        # Запреты привязаны к номеру словаря: номер сохранился — запрет на месте.
+        self.assertEqual(
+            self.store.load_rejected(BG3),
+            [rejected("Backlog", "Журнал", 9, REJECTED_BY_CLEANUP)],
+        )
+        # Новый словарь не получает номер удалённого: записи, пережившие
+        # свой словарь, не прилипнут к чужому.
+        model = GlossaryKey("openai_plus", "1086940", "en", "ru", "qwen2.5:7b")
+        self.store.replace_entries(model, "BG3", [entry("Karlach", "Карлах (ж)", 6)])
+        self.assertEqual(self.glossary_id(model), 8)
+
+    def test_failed_variant_migration_leaves_old_database_intact(self):
+        self.make_database_without_variant()
+
+        # Схема, с которой копирование строк упадёт: после переименования
+        # старой таблицы и создания новой, то есть посреди миграции.
+        broken_schema = glossary_store._GLOSSARIES_SCHEMA.replace(
+            "game_name    TEXT,", "game_name    TEXT, broken TEXT NOT NULL,"
+        )
+        with mock.patch.object(glossary_store, "_GLOSSARIES_SCHEMA", broken_schema):
+            with self.assertRaises(sqlite3.IntegrityError):
+                GlossaryStore(self.db_path)
+
+        # Следующий запуск повторяет миграцию, и старый словарь на месте.
+        self.store = GlossaryStore(self.db_path)
+        self.assertEqual(self.store.load_entries(BG3), [GlossaryEntry("gale", "Gale", "Гейл (м)", 5)])
+        tables = {
+            row[0]
+            for row in self.store._conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")
+        }
+        self.assertNotIn("glossaries_old", tables)
 
     # -- delete --
 

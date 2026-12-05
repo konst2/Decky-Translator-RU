@@ -358,9 +358,15 @@ class GlossaryStore:
         if has_variant and self._unique_key_includes_variant():
             return
 
-        # One transaction: a broken migration must not leave a half-copied
-        # table or a glossaries_old behind.
-        with self._conn:
+        # One explicit transaction. `with self._conn:` is not enough: on
+        # Python 3.11 the sqlite3 module opens a transaction only before
+        # INSERT/UPDATE/DELETE, so the RENAME and CREATE would be committed
+        # at once. A failed copy would then leave the old glossaries in
+        # glossaries_old, and the next start, seeing the new table, would
+        # never migrate them. SQLite itself rolls DDL back fine.
+        self._conn.commit()
+        self._conn.execute("BEGIN")
+        try:
             self._conn.execute("ALTER TABLE glossaries RENAME TO glossaries_old")
             self._conn.execute(f"CREATE TABLE glossaries ({_GLOSSARIES_SCHEMA})")
             variant = "COALESCE(variant, '')" if has_variant else "''"
@@ -372,8 +378,27 @@ class GlossaryStore:
                 FROM glossaries_old
                 """
             )
+            self._carry_over_id_counter()
             self._conn.execute("DROP TABLE glossaries_old")
+        except Exception:
+            self._conn.rollback()
+            raise
+        self._conn.commit()
         logger.info("Glossary store migrated: variant column added")
+
+    def _carry_over_id_counter(self) -> None:
+        """
+        Keep the AUTOINCREMENT counter of the rebuilt table.
+
+        The copy sets the new counter to the largest surviving id, so a new
+        glossary could get the id of one deleted earlier (see AUTOINCREMENT
+        in __init__). The old table's counter remembers that id: it moves
+        to the new table, and dropping glossaries_old no longer removes it.
+        """
+        self._conn.execute("DELETE FROM sqlite_sequence WHERE name = 'glossaries'")
+        self._conn.execute(
+            "UPDATE sqlite_sequence SET name = 'glossaries' WHERE name = 'glossaries_old'"
+        )
 
     def _unique_key_includes_variant(self) -> bool:
         """Whether glossaries already has the five-column unique key."""
