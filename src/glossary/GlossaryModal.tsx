@@ -50,6 +50,9 @@ export type GlossaryMethod = "gigachat_plus" | "openai_plus";
 // Метод и языки словаря: коды уходят на бэкенд, подписи показываются в окне.
 export interface GlossaryLanguages {
     method: GlossaryMethod;
+    // Модель OpenAI+; у GigaChat+ её нет. Показывается, чтобы было видно,
+    // чей это словарь: у каждой модели он свой.
+    model?: string;
     sourceLang: string;
     targetLang: string;
     sourceLabel: string;
@@ -131,7 +134,7 @@ const GlossaryModal: VFC<GlossaryLanguages & {
     closeModal?: () => void;
     gameId: string;
     gameName: string;
-}> = ({ closeModal, gameId, gameName, method, sourceLang, targetLang, sourceLabel, targetLabel }) => {
+}> = ({ closeModal, gameId, gameName, method, model, sourceLang, targetLang, sourceLabel, targetLabel }) => {
     const [entries, setEntries] = useState<GlossaryEntryView[] | null>(null);
     const [rejected, setRejected] = useState<RejectedTermView[]>([]);
     // Ёмкость и порог «почти полон» приходят с бэкенда, а не задаются здесь числом:
@@ -288,7 +291,10 @@ const GlossaryModal: VFC<GlossaryLanguages & {
                     // Словарь хранится отдельно для каждой пары: после смены языка в
                     // настройках здесь другой словарь, а прежний не пропал.
                     <div style={{ ...HINT_STYLE, marginBottom: "4px", flexShrink: 0 }}>
-                        {sourceLabel} → {targetLabel}. У каждой пары языков свой словарь.
+                        {sourceLabel} → {targetLabel}.{" "}
+                        {method === "openai_plus"
+                            ? `Модель: ${model || "не указана"}; у каждой модели свой словарь.`
+                            : "У каждой пары языков свой словарь."}
                     </div>
                 )}
                 {capacity > 0 && (

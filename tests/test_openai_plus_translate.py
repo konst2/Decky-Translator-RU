@@ -25,7 +25,8 @@ from test_openai_translate import (
 )
 
 BG3_ID = "1086940"
-BG3_KEY = GlossaryKey("openai_plus", BG3_ID, "en", "ru")
+OTHER_MODEL = "deepseek-chat"
+BG3_KEY = GlossaryKey("openai_plus", BG3_ID, "en", "ru", MODEL)
 
 
 class _NeverFiringTimer:
@@ -117,6 +118,35 @@ class OpenAIPlusStoreTest(unittest.TestCase):
                     [(e.term, e.translation) for e in store.load_entries(BG3_KEY)],
                     [("Tav", "Тав (м)")],
                 )
+            finally:
+                store.close()
+
+    def test_each_model_keeps_its_own_glossary(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            store = GlossaryStore(os.path.join(tmp, "glossary.db"))
+            try:
+                p = provider(store)
+                with fake_http(FakeApi([chat_response("1. Тав\n---\nTav → Тав (м)")])):
+                    run(p.translate_batch(["Tav"], "en", "ru"))
+
+                p._client.set_settings(BASE_URL, OTHER_MODEL, "")
+                other_api = FakeApi([chat_response("1. Пока")])
+                with fake_http(other_api):
+                    run(p.translate_batch(["Bye"], "en", "ru"))
+                self.assertNotIn("Tav →", user_prompt(other_api.calls[0]))
+
+                other_key = GlossaryKey("openai_plus", BG3_ID, "en", "ru", OTHER_MODEL)
+                self.assertEqual(store.load_entries(other_key), [])
+                self.assertEqual(
+                    [(e.term, e.translation) for e in store.load_entries(BG3_KEY)],
+                    [("Tav", "Тав (м)")],
+                )
+
+                p._client.set_settings(BASE_URL, MODEL, "")
+                back_api = FakeApi([chat_response("1. Снова")])
+                with fake_http(back_api):
+                    run(p.translate_batch(["Bye"], "en", "ru"))
+                self.assertIn("Tav → Тав (м)", user_prompt(back_api.calls[0]))
             finally:
                 store.close()
 

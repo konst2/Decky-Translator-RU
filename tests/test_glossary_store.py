@@ -49,9 +49,9 @@ class GlossaryStoreTest(unittest.TestCase):
 
     def glossary_id(self, key):
         row = self.store._conn.execute(
-            "SELECT id FROM glossaries WHERE method=? AND game_id=? "
+            "SELECT id FROM glossaries WHERE method=? AND variant=? AND game_id=? "
             "AND source_lang=? AND target_lang=?",
-            [key.method, key.game_id, key.source_lang, key.target_lang],
+            [key.method, key.variant, key.game_id, key.source_lang, key.target_lang],
         ).fetchone()
         return row[0] if row else None
 
@@ -101,6 +101,19 @@ class GlossaryStoreTest(unittest.TestCase):
         for key in other_keys:
             with self.subTest(key=key):
                 self.assertEqual(self.store.load_entries(key), [])
+
+    def test_glossaries_are_separate_per_model(self):
+        qwen = GlossaryKey("openai_plus", BG3.game_id, "en", "ru", "qwen2.5:7b")
+        deepseek = GlossaryKey("openai_plus", BG3.game_id, "en", "ru", "deepseek-chat")
+        self.store.replace_entries(qwen, "Baldur's Gate 3", [entry("Tav", "Тав", 1)])
+        self.store.replace_entries(deepseek, "Baldur's Gate 3", [entry("Tav", "Тав у DeepSeek", 2)])
+
+        self.assertEqual(self.store.load_entries(qwen), [entry("Tav", "Тав", 1)])
+        self.assertEqual(
+            self.store.load_entries(deepseek),
+            [entry("Tav", "Тав у DeepSeek", 2)],
+        )
+        self.assertEqual(self.count("glossaries"), 2)
 
     def test_empty_replace_does_not_create_a_glossary(self):
         self.store.replace_entries(BG3, "Baldur's Gate 3", [])
@@ -152,9 +165,16 @@ class GlossaryStoreTest(unittest.TestCase):
 
         self.store = GlossaryStore(self.db_path)
 
-        # Старая запись читается, манера пустая; новую можно сохранить.
-        self.assertEqual(self.store.load_entries(BG3), [GlossaryEntry("gale", "Gale", "Гейл (м)", 5)])
+        # Старая запись читается, манера пустая, вариант пустой; новую можно
+        # сохранить рядом с моделью, не задев старый словарь.
+        old = GlossaryEntry("gale", "Gale", "Гейл (м)", 5)
+        self.assertEqual(self.store.load_entries(BG3), [old])
         karlach = GlossaryEntry("karlach", "Karlach", "Карлах (ж)", 6, "бурно, по-свойски")
+        model = GlossaryKey("openai_plus", "1086940", "en", "ru", "qwen2.5:7b")
+        self.store.replace_entries(model, "BG3", [karlach])
+        self.assertEqual(self.store.load_entries(model), [karlach])
+        self.assertEqual(self.store.load_entries(BG3), [old])
+
         self.store.replace_entries(BG3, "BG3", [karlach])
         self.assertEqual(self.store.load_entries(BG3), [karlach])
 

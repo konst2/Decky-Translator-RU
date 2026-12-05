@@ -23,12 +23,19 @@ logger = logging.getLogger(__name__)
 
 @dataclass(frozen=True)
 class GlossaryKey:
-    """Чей словарь: один метод, одна игра, одна языковая пара."""
+    """
+    Чей словарь: метод, его вариант, игра и языковая пара.
+
+    variant разделяет словари одного метода, у которых разные модели
+    (OpenAI+); у GigaChat+ он пустой. Метод и вариант вместе — один ключ:
+    записи разных моделей не смешиваются и не перезаписывают друг друга.
+    """
 
     method: str
     game_id: str
     source_lang: str
     target_lang: str
+    variant: str = ""
 
 
 @dataclass(frozen=True)
@@ -56,6 +63,19 @@ class GlossaryEntry:
 # удалила чистка: если она ошиблась и выкинула имя, это надо заметить.
 REJECTED_BY_USER = "user"
 REJECTED_BY_CLEANUP = "cleanup"
+
+# Columns of the glossaries table. One string for CREATE and for the variant
+# migration: a table rebuilt by the migration must have the same schema.
+_GLOSSARIES_SCHEMA = """
+    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    method       TEXT NOT NULL,
+    variant      TEXT NOT NULL DEFAULT '',
+    game_id      TEXT NOT NULL,
+    game_name    TEXT,
+    source_lang  TEXT NOT NULL,
+    target_lang  TEXT NOT NULL,
+    UNIQUE (method, variant, game_id, source_lang, target_lang)
+"""
 
 
 @dataclass(frozen=True)
@@ -88,17 +108,7 @@ class GlossaryStore:
         # только что удалённого (если у того был наибольший номер), и записи,
         # которые почему-то пережили свой словарь, прилипнут к новому.
         self._conn.execute(
-            """
-            CREATE TABLE IF NOT EXISTS glossaries (
-                id           INTEGER PRIMARY KEY AUTOINCREMENT,
-                method       TEXT NOT NULL,
-                game_id      TEXT NOT NULL,
-                game_name    TEXT,
-                source_lang  TEXT NOT NULL,
-                target_lang  TEXT NOT NULL,
-                UNIQUE (method, game_id, source_lang, target_lang)
-            )
-            """
+            f"CREATE TABLE IF NOT EXISTS glossaries ({_GLOSSARIES_SCHEMA})"
         )
         # Без REFERENCES: SQLite проверяет внешние ключи, только если на
         # каждом соединении включён PRAGMA foreign_keys, а объявленная, но не
@@ -135,6 +145,7 @@ class GlossaryStore:
             """
         )
         self._add_missing_columns()
+        self._migrate_glossaries_variant()
         self._conn.commit()
 
     def load_entries(self, key: GlossaryKey) -> List[GlossaryEntry]:
@@ -146,7 +157,7 @@ class GlossaryStore:
                        COALESCE(e.speech, '')
                 FROM glossary_entries e
                 JOIN glossaries g ON g.id = e.glossary_id
-                WHERE g.method = ? AND g.game_id = ?
+                WHERE g.method = ? AND g.variant = ? AND g.game_id = ?
                   AND g.source_lang = ? AND g.target_lang = ?
                 ORDER BY e.last_used_at ASC, e.rowid ASC
                 """,
@@ -228,7 +239,7 @@ class GlossaryStore:
                 SELECT r.match_key, r.term, r.translation, r.rejected_at, r.reason
                 FROM glossary_rejected r
                 JOIN glossaries g ON g.id = r.glossary_id
-                WHERE g.method = ? AND g.game_id = ?
+                WHERE g.method = ? AND g.variant = ? AND g.game_id = ?
                   AND g.source_lang = ? AND g.target_lang = ?
                 ORDER BY r.rejected_at DESC, r.rowid DESC
                 """,
@@ -302,7 +313,7 @@ class GlossaryStore:
             cursor = self._conn.execute(
                 """
                 DELETE FROM glossaries
-                WHERE method = ? AND game_id = ?
+                WHERE method = ? AND variant = ? AND game_id = ?
                   AND source_lang = ? AND target_lang = ?
                 """,
                 self._key_params(key),
@@ -332,23 +343,71 @@ class GlossaryStore:
             self._conn.execute("ALTER TABLE glossary_entries ADD COLUMN speech TEXT")
             logger.info("Glossary store migrated: speech column added")
 
+    def _migrate_glossaries_variant(self) -> None:
+        """
+        Rebuild an older glossaries table so its unique key includes variant.
+
+        SQLite cannot add a column to an existing UNIQUE constraint, so the
+        table is rebuilt and the rows are copied with their ids. The ids are
+        what glossary_entries and glossary_rejected point at, so preserving
+        them keeps old GigaChat+ glossaries and black lists intact; their
+        variant becomes "".
+        """
+        columns = [row[1] for row in self._conn.execute("PRAGMA table_info(glossaries)")]
+        has_variant = "variant" in columns
+        if has_variant and self._unique_key_includes_variant():
+            return
+
+        # One transaction: a broken migration must not leave a half-copied
+        # table or a glossaries_old behind.
+        with self._conn:
+            self._conn.execute("ALTER TABLE glossaries RENAME TO glossaries_old")
+            self._conn.execute(f"CREATE TABLE glossaries ({_GLOSSARIES_SCHEMA})")
+            variant = "COALESCE(variant, '')" if has_variant else "''"
+            self._conn.execute(
+                f"""
+                INSERT INTO glossaries
+                    (id, method, variant, game_id, game_name, source_lang, target_lang)
+                SELECT id, method, {variant}, game_id, game_name, source_lang, target_lang
+                FROM glossaries_old
+                """
+            )
+            self._conn.execute("DROP TABLE glossaries_old")
+        logger.info("Glossary store migrated: variant column added")
+
+    def _unique_key_includes_variant(self) -> bool:
+        """Whether glossaries already has the five-column unique key."""
+        expected = {"method", "variant", "game_id", "source_lang", "target_lang"}
+        for row in self._conn.execute("PRAGMA index_list(glossaries)"):
+            if not row[2]:  # not unique
+                continue
+            name = row[1]
+            columns = {
+                info[2]
+                for info in self._conn.execute(f'PRAGMA index_info("{name}")')
+            }
+            if columns == expected:
+                return True
+        return False
+
     # id словаря по ключу; параметры — _key_params. Подзапрос вернёт NULL,
     # если словаря нет, и тогда сравнение с ним ничего не удалит.
     _GLOSSARY_ID_BY_KEY = (
         "SELECT id FROM glossaries "
-        "WHERE method = ? AND game_id = ? AND source_lang = ? AND target_lang = ?"
+        "WHERE method = ? AND variant = ? AND game_id = ? "
+        "AND source_lang = ? AND target_lang = ?"
     )
 
     @staticmethod
     def _key_params(key: GlossaryKey) -> list:
-        return [key.method, key.game_id, key.source_lang, key.target_lang]
+        return [key.method, key.variant, key.game_id, key.source_lang, key.target_lang]
 
     def _delete_glossary_if_empty(self, key: GlossaryKey) -> None:
         """Удалить строку словаря, если в нём нет ни записей, ни запретов."""
         self._conn.execute(
             """
             DELETE FROM glossaries
-            WHERE method = ? AND game_id = ?
+            WHERE method = ? AND variant = ? AND game_id = ?
               AND source_lang = ? AND target_lang = ?
               AND NOT EXISTS (
                   SELECT 1 FROM glossary_entries WHERE glossary_id = glossaries.id
@@ -372,19 +431,15 @@ class GlossaryStore:
         # Сам upsert (3.24) уже используется в кэше переводов.
         self._conn.execute(
             """
-            INSERT INTO glossaries (method, game_id, game_name, source_lang, target_lang)
-            VALUES (?, ?, ?, ?, ?)
-            ON CONFLICT (method, game_id, source_lang, target_lang)
+            INSERT INTO glossaries (method, variant, game_id, game_name, source_lang, target_lang)
+            VALUES (?, ?, ?, ?, ?, ?)
+            ON CONFLICT (method, variant, game_id, source_lang, target_lang)
             DO UPDATE SET game_name = COALESCE(excluded.game_name, game_name)
             """,
-            [key.method, key.game_id, game_name, key.source_lang, key.target_lang],
+            [key.method, key.variant, key.game_id, game_name, key.source_lang, key.target_lang],
         )
         row = self._conn.execute(
-            """
-            SELECT id FROM glossaries
-            WHERE method = ? AND game_id = ? AND source_lang = ? AND target_lang = ?
-            """,
-            self._key_params(key),
+            self._GLOSSARY_ID_BY_KEY, self._key_params(key)
         ).fetchone()
         return row[0]
 

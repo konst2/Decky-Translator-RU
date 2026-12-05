@@ -78,6 +78,10 @@ class OpenAIPlusTranslateProvider(GlossaryChatTranslateProvider):
     def provider_type(self) -> ProviderType:
         return ProviderType.OPENAI_PLUS
 
+    def _glossary_variant(self) -> str:
+        """Each model keeps its own glossary; the shared client holds the name."""
+        return self._client.model
+
     def _context_messages(
         self,
         texts: List[str],

@@ -1749,6 +1749,7 @@ export const TabTranslation: VFC<TabTranslationProps> = ({ scrollTarget, onScrol
                             layout="below"
                             onClick={() => openGlossaryModal({
                                 method: settings.translationProvider === 'openai_plus' ? 'openai_plus' : 'gigachat_plus',
+                                model: settings.translationProvider === 'openai_plus' ? settings.openaiModel : undefined,
                                 sourceLang: settings.inputLanguage,
                                 targetLang: settings.targetLanguage,
                                 // Подписи готовит вкладка: список языков живёт здесь, а импорт

@@ -689,6 +689,10 @@ class GlossaryChatTranslateProvider(ChatTranslateProvider):
         # are useless (and misleading) for ja→ru. None = no glossary loaded
         # yet for the current game; the next translation loads it.
         self._glossary_pair: Optional[Tuple[str, str]] = None
+        # Variant of the method the loaded glossary belongs to (an OpenAI+
+        # model name; empty for GigaChat+). Changing it switches the
+        # glossary, like changing the game or the language pair.
+        self._loaded_variant = ""
         # _match_key(term) -> entry. Order is recency of use: the oldest
         # unused entry is evicted first when the glossary is full. The
         # entry's last_used_at mirrors this order, so it survives a save.
@@ -775,6 +779,7 @@ class GlossaryChatTranslateProvider(ChatTranslateProvider):
             self._form_candidates.clear()
             self._speech_candidates.clear()
             self._glossary_pair = None
+            self._loaded_variant = ""
             self._glossary_epoch += 1
 
     @staticmethod
@@ -984,12 +989,24 @@ class GlossaryChatTranslateProvider(ChatTranslateProvider):
             game_id,
             _normalize_language(source_lang),
             _normalize_language(target_lang),
+            self._glossary_variant(),
         )
+
+    def _glossary_variant(self) -> str:
+        """
+        The method variant whose glossary is used.
+
+        Empty by default; OpenAI+ returns the current model name, so each
+        model keeps its own names. The window and the provider read the same
+        value from the shared client, no extra argument is needed.
+        """
+        return ""
 
     def _is_current_glossary(self, key: GlossaryKey) -> bool:
         """Whether the in-memory glossary is the one `key` names. Caller holds _glossary_lock."""
         return (
             key.game_id == self._game_id
+            and key.variant == self._loaded_variant
             and (key.source_lang, key.target_lang) == self._glossary_pair
         )
 
@@ -1181,16 +1198,18 @@ class GlossaryChatTranslateProvider(ChatTranslateProvider):
         to it was saved when it happened.
         """
         pair = (source_lang, target_lang)
-        if pair == self._glossary_pair:
+        variant = self._glossary_variant()
+        if pair == self._glossary_pair and variant == self._loaded_variant:
             return
         if self._glossary:
-            logger.info("Glossary language pair changed, glossary switched")
+            logger.info("Glossary language pair or method variant changed, glossary switched")
         self._glossary.clear()
         self._rejected.clear()
         self._form_candidates.clear()
         self._speech_candidates.clear()
         self._reset_cleanup_state()
         self._glossary_pair = pair
+        self._loaded_variant = variant
         self._glossary_epoch += 1
         self._glossary_load_failed = False
         self._load_glossary()
@@ -1206,7 +1225,17 @@ class GlossaryChatTranslateProvider(ChatTranslateProvider):
         if self._glossary_store is None or not self._game_id or self._glossary_pair is None:
             return None
         source_lang, target_lang = self._glossary_pair
-        return GlossaryKey(self.provider_type.value, self._game_id, source_lang, target_lang)
+        # The variant of the loaded glossary, not the live one: a model
+        # changed while a request is in flight must not redirect the answer's
+        # terms into the new model's dictionary. The next translation sees
+        # the new variant in _switch_glossary_if_pair_changed.
+        return GlossaryKey(
+            self.provider_type.value,
+            self._game_id,
+            source_lang,
+            target_lang,
+            self._loaded_variant,
+        )
 
     def _load_glossary(self) -> None:
         """Caller holds _glossary_lock and has cleared the glossary."""
@@ -1295,6 +1324,9 @@ class GlossaryChatTranslateProvider(ChatTranslateProvider):
         with self._glossary_lock:
             if epoch != self._glossary_epoch:
                 logger.info("Glossary was reset during the request, new terms dropped")
+                return
+            if self._glossary_variant() != self._loaded_variant:
+                logger.info("Glossary method variant changed during the request, new terms dropped")
                 return
             added = 0
             # Existing entries whose gender or form was fixed.
@@ -1604,6 +1636,10 @@ class GlossaryChatTranslateProvider(ChatTranslateProvider):
                 return
             if self._clock() - self._last_translation_at < _CLEANUP_IDLE_SECONDS:
                 return
+            if self._glossary_variant() != self._loaded_variant:
+                # The model changed, so this glossary is no longer the one
+                # in use; the next translation switches and resets cleanup.
+                return
             if not self._cleanup_due():
                 return
             kind = self._take_cleanup_turn()
@@ -1714,6 +1750,11 @@ class GlossaryChatTranslateProvider(ChatTranslateProvider):
         with self._glossary_lock:
             if epoch != self._glossary_epoch:
                 logger.info(f"Glossary cleanup ({kind}): glossary changed during the request, result dropped")
+                return
+            if self._glossary_variant() != self._loaded_variant:
+                logger.info(
+                    f"Glossary cleanup ({kind}): method variant changed during the request, result dropped"
+                )
                 return
             now = int(time.time())
             rejected = [
