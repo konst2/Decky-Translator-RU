@@ -1,35 +1,7 @@
 import { VFC } from "react";
-import { findModuleChild } from "@decky/ui";
 import { SETTINGS_DEFAULTS } from "./settingsDefaults";
 import { INDICATOR_Z_INDEX } from "./overlayLayers";
-
-// UI Composition layers provided by Decky
-enum UIComposition {
-    Hidden = 0,
-    Notification = 1,
-    Overlay = 2,
-    Opaque = 3,
-    OverlayKeyboard = 4,
-}
-
-// Hook into Decky's UI composition to ensure our indicator renders above the game or overlay
-const useUIComposition: (composition: UIComposition) => void = findModuleChild(
-    (m) => {
-        if (typeof m !== "object") return undefined;
-        for (let prop in m) {
-            const fn = (m as any)[prop];
-            if (
-                typeof fn === "function" &&
-                fn.toString().includes("AddMinimumCompositionStateRequest") &&
-                fn.toString().includes("ChangeMinimumCompositionStateRequest") &&
-                fn.toString().includes("RemoveMinimumCompositionStateRequest") &&
-                !fn.toString().includes("m_mapCompositionStateRequests")
-            ) {
-                return fn;
-            }
-        }
-    }
-);
+import { UIComposition, useUIComposition } from "./steamCompat";
 
 const SIZE = 36;
 const CENTER = SIZE / 2;

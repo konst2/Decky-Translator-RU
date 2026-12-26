@@ -1,8 +1,5 @@
 // Overlay.tsx - Handles overlay components and UI
 
-import { findModuleChild } from "@decky/ui";
-
-
 import { CSSProperties, VFC, useEffect, useState, useRef, useCallback, useMemo } from "react";
 import { TranslatedRegion } from "./TextTranslator";
 import { NO_SPACE_SCRIPT, lineWrapSeparator } from "./glue/TextGlue";
@@ -16,34 +13,9 @@ import { hotkeyShortLabel } from "./hotkeyLabels";
 import { SnapshotBadge, pickBadgeCorner } from "./SnapshotBadge";
 import { OVERLAY_Z_INDEX } from "./overlayLayers";
 import { StatusPill } from "./StatusPill";
+import { UIComposition, useUIComposition } from "./steamCompat";
 
 export type HorizontalTextAlignment = 'left' | 'right' | 'center' | 'justify';
-
-// UI Composition for overlay
-enum UIComposition {
-    Hidden = 0,
-    Notification = 1,
-    Overlay = 2,
-    Opaque = 3,
-    OverlayKeyboard = 4,
-}
-
-const useUIComposition: (composition: UIComposition) => void = findModuleChild(
-    (m) => {
-        if (typeof m !== "object") return undefined;
-        for (let prop in m) {
-            if (
-                typeof m[prop] === "function" &&
-                m[prop].toString().includes("AddMinimumCompositionStateRequest") &&
-                m[prop].toString().includes("ChangeMinimumCompositionStateRequest") &&
-                m[prop].toString().includes("RemoveMinimumCompositionStateRequest") &&
-                !m[prop].toString().includes("m_mapCompositionStateRequests")
-            ) {
-                return m[prop];
-            }
-        }
-    }
-);
 
 // Mountable component that holds a composition state request.
 // When unmounted, the hook cleanup calls RemoveMinimumCompositionStateRequest,
